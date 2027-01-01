@@ -15,6 +15,7 @@
 \newtheorem{theorem}{Theorem}
 \newtheorem{lemma}[theorem]{Lemma}
 \newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
 \theoremstyle{definition}
 \newtheorem{definition}[theorem]{Definition}
 \theoremstyle{remark}
@@ -23,27 +24,38 @@
 \newcommand{\h}{h}
 \newcommand{\Sat}{\mathsf{Sat}}
 \newcommand{\chk}{\mathsf{check}}
+\newcommand{\LB}{\mathrm{LB}}
+\newcommand{\rulepar}[1]{\par\smallskip\noindent\textbf{#1}\enspace}
 
-\title[A kernel-checked bound on the prime factors of odd perfect numbers]{%
-Odd perfect numbers have at least seven distinct prime factors:\\
+\title[A kernel-checked proof that odd perfect numbers have eight prime factors]{%
+Odd perfect numbers have at least eight distinct prime factors:\\
 a certificate-based proof checked by the Lean kernel}
 
 \author{Tomo Testen}
 \address{Independent researcher}
 \date{\today}
 
+\begin{document}
+
 \begin{abstract}
 We give a machine-checked proof, in Lean~4 with Mathlib, that every odd perfect number has at least
-seven distinct prime factors (Pomerance's theorem). The proof splits into a small, general, formally verified checker and a
-large, untrusted certificate. A Python program searches a tree of cases built from abundancy bounds,
-Euler's form and factor chains $q \mid \sigma(p^e) \Rightarrow q \mid N$, and emits the tree together
-with Pratt certificates for every prime it uses. A Lean function \texttt{check} evaluates the tree,
-and we prove once and for all that a certificate accepted by \texttt{check} excludes every odd perfect
-number with exactly $k$ prime factors. The certificates are evaluated by the Lean kernel itself
-(\texttt{decide +kernel}), so the trusted base is the kernel and the three standard axioms: no
-\texttt{native\_decide}, no external oracle. The certificate for the decisive case $k=6$ has about $10^6$
-nodes and is checked in about an hour on a 12-core desktop. The soundness proof does not depend on
-$k$, so further bounds need only larger certificates.
+eight distinct prime factors, the theorem of Chein and Hagis. To our knowledge this is the first
+unconditional formal proof of this bound. The proof consists of a small, general checker, formally
+verified once, and a large untrusted certificate that the Lean kernel evaluates
+(\texttt{decide +kernel}). The trusted base is the kernel and the three standard axioms: we use no
+\texttt{native\_decide} and no external oracle. Besides abundancy bounds, Euler's form and factor
+chains, the checker has three valuation rules:
+\begin{itemize}
+\item a $p$-adic count for Fermat primes, after Nielsen;
+\item a congruence that forces the special prime to be large;
+\item an exponent bound obtained by lifting the exponent.
+\end{itemize}
+It also has two interval rules that close whole ranges of candidate primes without primality
+certificates. With these rules the certificate for the decisive case $\omega(N)=7$ has about
+$10^6$ nodes, and the Lean kernel checks it in $3.2$ CPU-hours. We also prove that certificates of
+the classical, abundancy-only kind must have at least $6.1\cdot10^{8}$ nodes for $\omega(N)=7$
+and more than $2\cdot10^{16}$ for $\omega(N)=8$. Ours stay more than $90$ times below the first
+bound even when every candidate of an interval rule is counted as a node.
 \end{abstract}
 
 \maketitle
@@ -52,273 +64,529 @@ $k$, so further bounds need only larger certificates.
 \section{Introduction}
 
 A positive integer $N$ is \emph{perfect} if $\sigma(N)=2N$. Whether an odd perfect number exists is
-one of the oldest open problems in number theory. There is a long list of necessary conditions; we are
-concerned with the number $\omega(N)$ of distinct prime factors. Sylvester~\cite{sylvester} showed
-$\omega(N)\ge 5$, Gradstein and K\"uhnel~\cite{kuhnel} showed $\omega(N)\ge 6$,
-Pomerance~\cite{pomerance} showed $\omega(N)\ge 7$, Chein~\cite{chein} and Hagis~\cite{hagis} showed
-$\omega(N)\ge 8$, and Nielsen~\cite{nielsen9,nielsen10} pushed this to $\omega(N)\ge 9$ and
-$\omega(N)\ge 10$. From $\omega\ge 7$ on, these proofs are long case analyses. Hagis's proof of
-$\omega\ge 8$ was published only as an outline, with the full case analysis deposited separately,
-and Nielsen's proofs depend on substantial computer searches.
+one of the oldest open problems in number theory. Many necessary conditions are known; here we are
+concerned with the number $\omega(N)$ of distinct prime factors. The history of this bound is as
+follows:
+\begin{itemize}
+\item Sylvester~\cite{sylvester}: $\omega(N)\ge 5$;
+\item Gradstein~\cite{gradstein} and K\"uhnel~\cite{kuhnel}: $\omega(N)\ge 6$;
+\item Pomerance~\cite{pomerance}: $\omega(N)\ge 7$;
+\item Chein~\cite{chein} and Hagis~\cite{hagis}: $\omega(N)\ge 8$;
+\item Nielsen~\cite{nielsen9,nielsen10}: $\omega(N)\ge 9$, and then $\omega(N)\ge 10$.
+\end{itemize}
+From $\omega\ge7$ on, these proofs are long case analyses. Chein's proof is a thesis. Hagis
+published only an outline, with the case analysis deposited separately. Nielsen's proofs rely on
+substantial computer searches.
 
-Proofs of this kind are good targets for formal verification. They are elementary and huge, and
-an unchecked branch can easily be wrong. Several public Lean developments formalize Euler's theorem
-and the small cases. Most notably, the Lean~4 library of Sophie~\cite{sophie} proves
-$\omega(N)\ge 7$, as well as $\omega(N)\ge 10$ when $3\nmid N$, using kernel-checked certificates
-produced by an external search. Our work is independent of it and differs in architecture. We prove
-a single soundness theorem for a \emph{uniform} checker, parametrised by $k$, and every bound
-$\omega\ge k+1$ then follows from a certificate alone, with no new Lean proof. Our certificates also
-use only the three generic ingredients of abundancy, Euler's form and factor chains, with no
-case-specific lemmas.
-As of December 2026, \cite{sophie} does not contain an unconditional formal proof of $\omega\ge 8$
-(Chein \cite{chein}, Hagis \cite{hagis}).
+Proofs of this kind are good targets for formal verification, here in Lean~4~\cite{lean4} with
+Mathlib~\cite{mathlib}. They are elementary and huge, and an
+unchecked branch can easily be wrong. Several public Lean developments formalize Euler's theorem
+and small cases. The Lean~4 library \texttt{OddPerfectNumber}~\cite{sophie} proves $\omega(N)\ge7$ unconditionally,
+and $\omega(N)\ge8$ or more under extra hypotheses: $\omega(N)\ge10$ if $3\nmid N$, and $\omega(N)\ge8$
+or $9$ if all non-special exponents are equal to one value from a finite list.
+It uses an in-kernel search engine and kernel-checked certificates. We searched the Lean, Isabelle
+and Coq literature and public repositories as of December~2026 and found no unconditional formal
+proof of $\omega(N)\ge8$.
 
 \subsection*{Contribution}
-We separate the \emph{search} for a case analysis from its \emph{verification}.
 \begin{enumerate}
-\item An untrusted generator (Python, about 260 lines) explores a tree of states. A state records
-  the primes known to divide $N$, their exponents or lower bounds on them, ``anonymous'' cofactors
-  known to divide $N$, and a bound $q_0$ below which every prime factor of $N$ is listed.
-  The generator writes the tree as a certificate.
-\item A checker $\chk$ written in Lean (about 270 lines) uses only kernel-accelerated natural-number
-  arithmetic. It validates every node, including Pratt certificates~\cite{pratt} for all primes involved.
-\item A soundness theorem (about 1{,}300 lines of Lean) proved once for all $k$:
+\item A uniform checker $\chk$ (Lean, about 630 lines) and one soundness theorem for all $k$
+  (about 3{,}600 lines):
 \begin{lstlisting}
 theorem check_sound {k : ℕ} {T : List St} (hT : ∀ s ∈ T, ∀ N, ¬ Sat k s N) :
     ∀ (c : Cert) (st : St), check k T st c = true → ∀ N, ¬ Sat k st N
 \end{lstlisting}
-  The list $T$ of ``trusted'' states lets us split a large certificate into chunks that are
-  checked independently and in parallel (Section~\ref{sec:chunks}).
-\item Certificates for $k\le 6$, checked by the Lean kernel, which give
+\item Rules beyond abundancy (Section~\ref{sec:newrules}):
+\begin{itemize}
+\item two valuation rules for Fermat primes, VR and VRU, which formalize Nielsen's counting
+  argument~\cite[Prop.~7]{nielsen9};
+\item an exponent bound EXPB from lifting the exponent;
+\item two interval rules, SCAN and XSCAN, which close a whole range of candidates for the next
+  prime in one kernel evaluation, with no primality certificates.
+\end{itemize}
+\item Certificates for $k\le7$ and the theorem
 \begin{lstlisting}
-theorem Opn.odd_perfect_omega_ge_seven (N : ℕ) (ho : Odd N) (hp : N.Perfect) :
-    7 ≤ N.primeFactors.card
+theorem Opn.odd_perfect_omega_ge_eight (N : ℕ) (ho : Odd N) (hp : N.Perfect) :
+    8 ≤ N.primeFactors.card
 \end{lstlisting}
-  The theorem depends only on \texttt{propext}, \texttt{Classical.choice} and \texttt{Quot.sound}.
+  which depends only on \texttt{propext}, \texttt{Classical.choice} and \texttt{Quot.sound}.
+\item A lower bound for the size of certificates that use only abundancy-local rules
+  (Theorem~\ref{thm:forced}). It shows that $\omega\ge8$ is near the limit of the classical method
+  and that the valuation rules change the growth, not just a constant.
 \end{enumerate}
-
-The certificates are moderate in size. The one for $k=5$ has $16{,}861$ nodes and the one for $k=6$ has
-$1{,}023{,}826$; everything up to $k=5$ builds in under four minutes, and $k=6$ in about an hour,
-on a 12-core desktop. Two design choices make
-this possible: a ``jump'' rule derived from the abundancy bound (Section~\ref{sec:rules}), and
-anonymous cofactors, which let the search use composite numbers of unknown factorization soundly.
 
 %======================================================================
 \section{Preliminaries}
 
-For $n\ge 1$ let $\h(n)=\sigma(n)/n$ be the \emph{abundancy} of $n$. It is multiplicative, and
-$N$ is perfect if and only if $\h(N)=2$. For a prime power we have the closed form
+For $n\ge1$ let $\h(n)=\sigma(n)/n$ be the \emph{abundancy} of $n$. It is multiplicative, and $N$
+is perfect if and only if $\h(N)=2$. For a prime power,
 \[
-  \h(p^e)=\frac{p^{e+1}-1}{p^e(p-1)}, \qquad 1+\tfrac1p\le \h(p^e) < \frac{p}{p-1},
+  \h(p^e)=\frac{p^{e+1}-1}{p^e(p-1)},\qquad 1+\tfrac1p\le\h(p^e)<\frac{p}{p-1},
 \]
 and $\h(p^e)$ is strictly increasing in $e$.
 
 \begin{theorem}[Euler]\label{thm:euler}
-If $N$ is an odd perfect number, then exactly one prime $p\mid N$ has odd exponent
-$v_p(N)$; moreover $p\equiv v_p(N)\equiv 1 \pmod 4$.
+If $N$ is an odd perfect number, then exactly one prime $p\mid N$ has odd exponent $v_p(N)$;
+moreover $p\equiv v_p(N)\equiv1\pmod4$.
 \end{theorem}
-We call $p$ the \emph{special} prime. Our Lean proof of Theorem~\ref{thm:euler} works from
-$\sigma(p^e)\bmod 2$ and $\bmod 4$ directly and does not rely on other developments.
+We call $p$ the \emph{special} prime.
 
 \begin{lemma}[factor chains]\label{lem:chain}
-Let $N$ be odd and perfect, $p\mid N$ prime, and $q$ an odd prime with
-$q\mid\sigma(p^{v_p(N)})$. Then $q\mid N$.
+Let $N$ be odd and perfect, $p\mid N$ prime, and $q$ an odd prime with $q\mid\sigma(p^{v_p(N)})$.
+Then $q\mid N$. More precisely, $\sigma(p^{v_p(N)})\mid 2N$.
+\end{lemma}
+
+\begin{lemma}[valuation decomposition]\label{lem:vdecomp}
+For an odd perfect $N$ and an odd prime $r$,
+\[
+  v_r(N)=\sum_{x\mid N\ \mathrm{prime}}v_r\bigl(\sigma(x^{v_x(N)})\bigr).
+\]
 \end{lemma}
 \begin{proof}
-$\sigma(p^{v_p(N)})$ divides $\sigma(N)=2N$, because $\sigma$ is multiplicative.
+$\sigma(N)=\prod_x\sigma(x^{v_x(N)})=2N$ and $r$ is odd.
 \end{proof}
 
 %======================================================================
 \section{States and the meaning of a certificate}\label{sec:states}
 
-A \emph{state} is a triple $(K,A,q_0)$. Here $K$ is a list of entries $(p,\mathit{fixed},e,t)$,
-$A$ is a list of natural numbers, and $q_0$ is a natural number. An entry with
-$\mathit{fixed}=\mathrm{true}$ asserts $v_p(N)=e$; an open entry asserts $e\le v_p(N)$. The tag
-$t\in\{0,1,2\}$ records whether $p$ is known to be the special prime ($t=1$), known not to be
-($t=2$), or undecided ($t=0$).
+A \emph{state} is a triple $(K,A,q_0)$. Here $K$ is a list of entries $(p,\mathit{fixed},e,t)$, $A$
+is a list of natural numbers, and $q_0$ is a natural number. An entry with $\mathit{fixed}=\mathrm{true}$
+asserts $v_p(N)=e$, and an open entry asserts $e\le v_p(N)$. The tag $t\in\{0,1,2\}$ records whether
+$p$ is known to be the special prime ($t=1$), known not to be ($t=2$), or undecided ($t=0$).
 
 \begin{definition}
-$\Sat(k,(K,A,q_0),N)$ holds if $N$ is odd and perfect, $\omega(N)=k$, and:
+$\Sat(k,(K,A,q_0),N)$ holds if $N$ is odd and perfect, $\omega(N)=k$, and the following hold:
 \begin{itemize}
 \item every $p$ in $K$ is a prime dividing $N$, the primes in $K$ are distinct, and each entry
-  holds as described above, including its parity tag;
-\item every $a\in A$ satisfies $a>1$, $a\mid N$, and $a$ is coprime to all primes in $K$; the
-  elements of $A$ are pairwise coprime;
+  holds as described, including its tag;
+\item every $a\in A$ satisfies $a>1$, $a\mid N$ and $\gcd(a,p)=1$ for $p$ in $K$, and the elements of
+  $A$ are pairwise coprime;
 \item every prime $q<q_0$ dividing $N$ is in $K$.
 \end{itemize}
 \end{definition}
-
-The root state is $([],[],3)$; for any odd perfect $N$ with $\omega(N)=k$ it is satisfied.
-A certificate for $k$ is a tree whose leaves show that a state is unsatisfiable and whose inner
-nodes cover all cases.
-
-Two facts drive the leaves. First, distinct elements of $A$ have distinct smallest prime factors,
-and these are not in $K$, so
+The root state is $([],[],3)$. Every odd perfect $N$ with $\omega(N)=k$ satisfies it. Distinct
+elements of $A$ have distinct smallest prime factors, none of them in $K$, so
 \begin{equation}\label{eq:count}
-  |K|+|A|\le k .
+  |K|+|A|\le k.
 \end{equation}
-Second, every listed entry contributes at least $\h(p^{e_{\min}})$ to $\h(N)=2$, where $e_{\min}$ is
-the smallest exponent compatible with the entry and with Theorem~\ref{thm:euler}.
-Write $L=\prod_{(p,\dots)\in K}\h(p^{e_{\min}})$.
+Put $u=k-|K|$, the number of unlisted primes, and $r=k-|K|-|A|$. Let $e_{\min}$ be the least
+exponent compatible with an entry and with Theorem~\ref{thm:euler}, and put
+$L=\prod_K\h(p^{e_{\min}})$ and $U_K=\prod_{\mathrm{fixed}}\h(p^e)\prod_{\mathrm{open}}p/(p-1)$.
 
 %======================================================================
-\section{The rules}\label{sec:rules}
+\section{The classical rules}\label{sec:rules}
 
-\paragraph{LOW.} If $L>2$, or $L=2$ and some prime factor of $N$ is still unlisted, the state is
-unsatisfiable. An unlisted prime exists when $|K|<k$ or $A\neq\emptyset$.
+\rulepar{LOW.} If $L>2$, or $L=2$ and some prime factor is still unlisted ($u>0$ or $A\ne\emptyset$),
+the state is unsatisfiable.
 
-\paragraph{UP.} Every unlisted prime is at least $q_0$, and there are exactly $k-|K|$ of them, so
+\rulepar{UP, UPW$(w)$.} Every unlisted prime is at least $q_0$, so
+$2<U_K\,(q_0/(q_0-1))^{u}$. UPW sharpens this. It scans $n=q_0,q_0+1,\dots$ with one witness per
+integer (listed, a proper divisor, or \emph{candidate}), and replaces the factor by
+$\prod_{i\le u}c_i/(c_i-1)$ over the first $u$ candidates.
+
+\rulepar{JUMP.} If $L<2$, every unlisted prime $q$ satisfies $L(1+1/q)\le2$, so $q_0$ may be
+raised to any $J$ with $(J-1)(2-L)<L$.
+
+\rulepar{SPLIT$(q)$.} For a prime $q\ge q_0$ with a Pratt certificate~\cite{pratt}, branch on
+$q\mid N$ versus $q\nmid N$. Witnesses show that every integer in $[q_0,q)$ is listed or
+composite, and $q_0$ moves to $q+1$.
+
+\rulepar{TYP$(p)$.} For an untyped open entry with $p\equiv1\pmod4$, branch on whether $p$ is
+special.
+
+\rulepar{FIX$(p,e)$.} For an open entry whose type is decided (special, known non-special,
+$p\equiv3\pmod4$, or another entry special) and $e=e_{\min}$, branch on $v_p(N)=e$ versus
+$v_p(N)\ge e+s$, where $s=4$ for the special prime and $s=2$ otherwise. In the first branch a \emph{chain} lists the primes of the odd part of
+$\sigma(p^e)$ that are not yet accounted for, each with a Pratt certificate, plus at most one
+anonymous cofactor. The chain is OK (the entries are added), OVER (\eqref{eq:count} fails), or BAD
+(an unlisted prime $q<q_0$ divides $\sigma(p^e)$).
+
+\rulepar{LAST, EXACT, HOLE.} LAST and EXACT close fully fixed states with one prime missing or
+none missing. HOLE accepts a state from a trusted list $T$ (Section~\ref{sec:tasks}).
+
+%======================================================================
+\section{Valuation and interval rules}\label{sec:newrules}
+
+\rulepar{VR$(r)$: valuation count for a Fermat prime.} Let $r\in\{3,5,17,257,65537\}$ be listed and
+let the special prime be listed. By Lemma~\ref{lem:vdecomp}, $v_r(N)=\sum_x v_r(\sigma(x^{a_x}))$.
+Since $r-1$ is a power of two, the order of $x$ modulo $r$ is a power of two. Hence a prime $x$
+with even exponent contributes only if $x\equiv1\pmod r$, and the special prime $\pi$ only if
+$\pi\equiv\pm1\pmod r$. If $x\equiv1\pmod r$, lifting the exponent gives
+$v_r(\sigma(x^E))=v_r(E+1)$. Each level $r^i\mid E+1$ gives a prime factor of
+$\Phi_{r^i}(x)=\sum_{t<r}(x^{r^{i-1}})^t$ other than $r$, because this sum has $r$-adic valuation
+exactly one and exceeds $r$. These primes are distinct, $\equiv1\pmod r$, and different from $x$.
+Hence $v_r(\sigma(x^E))\le m-1$, where $m=\#\{x\in K:x\equiv1\ (r)\}+u$. Let $B$ be the sum over the
+listed entries of: the exact valuation $v_r(\sigma(p^e))$ for a fixed entry, $m-1$ for an open entry
+with $p\equiv1\pmod r$, and $0$ otherwise and, for an open special prime $\pi\equiv-1\pmod r$, the bound
+$v_r(\pi+1)+m$ of VRU below (\texttt{term\_le\_of\_neg}). Each unlisted prime contributes at most
+$m-1$. If $B+u(m-1)<e_{\min}(r)$, the
+state is unsatisfiable. This
+is Nielsen's counting argument~\cite[Prop.~7]{nielsen9}, cf.\ Voight~\cite{voight} and
+Hagis~\cite{hagis}, used here as a kernel-checked rule. No Zsigmondy theorem is needed.
+
+\rulepar{VRU$(r,w)$: the special prime is forced to be large.} Suppose no listed entry can be
+special: each is fixed with even exponent, known non-special, or $\equiv3\pmod4$. Then $\pi$ is
+unlisted, and every listed entry and every other unlisted prime is bounded as in VR. If
+$\pi\equiv-1\pmod r$, lifting the exponent on the base $\pi^2$ and the primitive-divisor count give
+$v_r(\sigma(\pi^e))\le v_r(\pi+1)+m$ (\texttt{v\_sigma\_neg\_le}). The other residues give at most
+$m-1$. So with $t=e_{\min}(r)-(B+u(m-1)+1)\ge1$ the other residues are impossible,
+$v_r(\pi+1)\ge t$, and since $\pi$ is odd, $2r^t\mid\pi+1$ and $\pi\ge P=2r^t-1$. The state is unsatisfiable if UPW, applied to
+the other $u-1$ unlisted primes with the factor $P/(P-1)$ for $\pi$, stays below $2$. This is the
+second half of~\cite[Prop.~7]{nielsen9}.
+
+\rulepar{EXPB$(p)$: exponent bound.} Suppose the prime set $S$ of $N$ is known, and let $p\in S$ with
+$a=v_p(N)$. Every odd prime factor of $\sigma(p^a)$ lies in $S\setminus\{p\}$, and
+$v_2(\sigma(p^a))\le1$. For an odd prime $r\nmid p$ we have
+$v_r(p^n-1)\le v_r(p^{r-1}-1)+v_r(n)$. Hence
 \[
-  2=\h(N) < \prod_{\text{fixed}}\h(p^e)\prod_{\text{open}}\frac{p}{p-1}
-           \left(\frac{q_0}{q_0-1}\right)^{k-|K|}.
+  p^a\le\sigma(p^a)\le 2\,C_p\,(a+1),\qquad C_p=\prod_{r\in S\setminus\{p\}}r^{\,v_r(p^{r-1}-1)}
 \]
-If the right-hand side is at most $2$, the state is unsatisfiable. We use the simple factor
-$(q_0/(q_0-1))^{k-|K|}$ rather than the sharper product over the $k-|K|$ smallest candidates.
-That costs only about $4\%$ more nodes and keeps the formal proof short.
+(\texttt{Opn.Lte.expb\_bound}). If $p^e>2C(e+1)$ for a computed $C\ge C_p$, then no $a\ge e$ is
+possible. Arguments of this kind are classical, e.g.\ in Nielsen's bound $N<2^{4^{\omega(N)}}$~\cite{nielsen03};
+we claim novelty only for the kernel-checked form.
 
-\paragraph{JUMP.} If $L<2$, any unlisted prime $q$ satisfies $L(1+1/q)\le 2$, that is,
-$q\ge L/(2-L)$. The certificate may therefore raise $q_0$ to any $J$ with $(J-1)(2-L)<L$.
-For $k=5$ this single rule cuts the tree from $140{,}790$ nodes to about $5{,}000$.
+\rulepar{SCAN$(b,E)$: two unknown primes.} Suppose $u=2$ and the special prime is listed, so both
+unknown primes $p<s$ have even exponents $\ge2$. With $L=a_1/b_1$ and $U_K=a_2/b_2$,
+\[
+  L\Bigl(1+\tfrac1p+\tfrac1{p^2}\Bigr)\Bigl(1+\tfrac1s+\tfrac1{s^2}\Bigr)\le2
+  <U_K\,\frac{p}{p-1}\,\frac{s}{s-1}.
+\]
+For a candidate $p$, put $A=a_1(p^2+p+1)$ and $B=b_1p^2$. If $2B\le A$, the left inequality fails.
+Otherwise $s\ge J$, where $J$ starts at $\lceil A/(2B-A)\rceil$ and is raised while
+$A(J^2+J+1)\le2BJ^2$ fails. The right inequality then fails as soon as
+$a_2pJ\le2b_2(p-1)(J-1)$. SCAN closes every integer $p\in[q_0,b]$ this way, skipping multiples of
+$2,3,5$ and listed integers. Exceptions $E$ carry a proper divisor of $p$ or a witness scan for
+$s$. The child state has $q_0:=b+1$. Closing a range of next-prime candidates in one kernel run
+also appears in~\cite{sophie} (\texttt{ival\_sound}), where each candidate is closed by a bounded
+in-kernel search. Our per-candidate test is a closed-form cross-multiplication.
 
-\paragraph{SPLIT$(q)$.} For a prime $q\ge q_0$ (with a Pratt certificate), branch on $q\mid N$,
-which adds the entry $(q,\mathrm{open},1,0)$, versus $q\nmid N$. In both branches $q_0$ moves to
-$q+1$. A list of witnesses proves that every integer in $[q_0,q)$ is either listed or composite.
+\rulepar{XSCAN$(b,E)$: one unknown prime.} Suppose $|K|=k-1$. Then exactly one prime $q$ of $N$ is
+unlisted, and the prime set is $K\cup\{q\}$. Let $a=v_q(N)$. EXPB applied to $q$ gives
+$q^a\le2C_q(a+1)$, which excludes every $a\ge E$ once $2C(E+1)<q^E$. An exponent $a<E$ is even,
+or else $q$ is special and $q\equiv a\equiv1\pmod4$ (Theorem~\ref{thm:euler}). For these $a$, every
+odd prime factor of $\sigma(q^a)$ divides $N$ and differs from $q$, so it is listed. The checker
+divides all listed primes out of the odd part of $\sigma(q^a)$, and a remainder $>1$ is a
+contradiction. XSCAN applies this to every integer $q\in[q_0,b]$ prime to $30$ and not listed,
+with composite exceptions given by a proper divisor. It needs neither primality certificates nor
+factorizations. The child state has $q_0:=b+1$ (\texttt{xscan\_step}). The exponent $E$ is part
+of the certificate.
 
-\paragraph{TYP$(p)$.} For an untyped open entry with $p\equiv 1\pmod 4$, branch on whether $p$
-is the special prime.
+%======================================================================
+\section{The search}\label{sec:search}
 
-\paragraph{FIX$(p,e)$.} Let $e=e_{\min}$ for an open entry whose parity is determined: it is
-special, known non-special, $p\equiv 3\pmod 4$, or the special prime is already in $K$. Branch on
-$v_p(N)=e$ versus $v_p(N)\ge e+s$, where $s=4$ for the special prime and $s=2$ otherwise
-(Theorem~\ref{thm:euler}). In the first branch the certificate gives a \emph{chain}: the primes
-of the odd part of $\sigma(p^e)$ that are not yet accounted for, each with a Pratt certificate,
-plus optionally one anonymous cofactor $a$ for the part that was not factored.
-\begin{itemize}
-\item OK: the new primes and the cofactor are added; the checker recomputes $\sigma(p^e)$,
-  divides out all listed primes and the gcds with existing cofactors, and checks that what remains
-  is accounted for.
-\item OVER: the same computation shows $|K|+|A|>k$, contradicting \eqref{eq:count}.
-\item BAD: some odd prime $q<q_0$ that is not listed divides $\sigma(p^e)$, contradicting
-  Lemma~\ref{lem:chain} and the meaning of $q_0$.
-\end{itemize}
+The generator is untrusted (Python, about 800 lines). Its choices affect only the size of the
+certificate. Three heuristics are decisive for $k=7$.
 
-\paragraph{LAST.} If all of $K$ is fixed, $A=\emptyset$ and $|K|=k-1$, the one missing prime power
-$s^f$ satisfies $\h(s^f)=2/L$. Since $\gcd(\sigma(s^f),s^f)=1$, the reduced fraction $2/L=n/d$
-forces $s^f=d$ and $\sigma(s^f)=n$. The certificate shows this is impossible: $d=1$, or $d$ has
-two coprime factors $>1$, or $d=q^f$ with $q$ prime and $\sigma(q^f)\ne n$, or $q$ is listed,
-$q<q_0$, or the parity of $f$ contradicts Theorem~\ref{thm:euler}.
+\rulepar{Exponent ladders.} When the window for the next unknown prime contains many primes, the
+generator does not enumerate it. Instead it raises the exponent of the open listed prime with the
+largest gap $p/(p-1)-\h(p^{e_{\min}})$, using ordinary FIX steps. The exact branch usually closes
+by a BAD or OVER chain, and the rest branch narrows the window.
 
-\paragraph{EXACT.} If $|K|=k$, $A=\emptyset$ and all entries are fixed, then $L=\h(N)$ must equal
-$2$, and the special prime must occur.
+\rulepar{Unbounded windows (UNB).} If $u\ge1$ and $U_K\ge2$, abundancy gives no upper bound for
+the next prime at all, and a search that enumerates it does not terminate. Our first $k=7$ runs
+never finished for this reason. The cure is to ladder in this case as well.
 
-\paragraph{HOLE.} The state is one of the trusted states $T$.
-
-\begin{remark}
-None of the certificates for $k\le 6$ uses LAST or EXACT. Every branch closes through the bounds,
-through BAD or OVER chains, or by abundancy.
-\end{remark}
+\rulepar{Windows with two or more unknown primes (LADDER2).} The state with
+\[
+  K=\{3^{\ge22},\,5^{\ge16},\,17^{\ge10},\,257^{\ge6},\,65539^{\ge4}\}
+\]
+has $U_K=2-3/2147549184$. With
+the special prime forced to be huge by VRU, the remaining prime has a window of about
+$6.6\cdot10^5$ primes. Fixing $3^{22}$ gives BAD, since $47\mid\sigma(3^{22})$, and with $3^{\ge24}$
+the window is empty. We ladder also at $u\ge2$ when the estimated window exceeds $10^4$ primes. Two $k=7$ states
+that were unfinished after $3\cdot10^5$ nodes each then close in $84$ and $5$ nodes, and the whole
+$k=7$ search finishes with $1{,}001{,}948$ nodes. Earlier runs without this rule, and also without
+XSCAN, were stopped beyond $8\cdot10^7$ nodes. With only LADDER2 switched off, the search had
+counted more than $1.6\cdot10^7$ nodes when it was stopped after 900~s
+(Section~\ref{sec:ablation}).
 
 %======================================================================
 \section{The formal proof}
 
 \subsection{The checker}
-The checker is an ordinary recursive Lean function \texttt{check : Nat → List St → St → Cert → Bool}.
-All arithmetic is on \texttt{Nat}, and the Lean kernel evaluates it with GMP-accelerated operations.
-Loops that strip prime factors use explicit fuel $\lfloor\log_2 n\rfloor+1$, so every function is
-structurally recursive and reduces in the kernel. Primality is checked either by trial division
-(for $q<2^{20}$) or by a Pratt certificate: a base $a$ with $a^{q-1}\equiv1$ and
-$a^{(q-1)/r}\not\equiv1 \pmod q$ for every prime $r\mid q-1$, with $r$ certified recursively. Its
-soundness reduces to Mathlib's \texttt{lucas\_primality}.
+\texttt{check : Nat $\to$ List St $\to$ St $\to$ Cert $\to$ Bool} is an ordinary recursive Lean function on
+\texttt{Nat}, which the kernel evaluates with GMP-accelerated arithmetic. Primality uses Pratt
+certificates, whose soundness is Mathlib's \texttt{lucas\_primality}. A prime $q<2^{20}$ needs no
+certificate: one $\gcd$ with the literal $1024!$ shows that it has no prime factor $\le1024$
+(\texttt{prime\_of\_gcd}). This replaced trial division, which was the most expensive part of
+the kernel profile. Fuel arguments avoid \texttt{Nat.log2}, which the kernel does not accelerate.
+Certificate terms are \texttt{noncomputable}, so no compiled code is produced for them.
 
 \subsection{Soundness}
-The soundness proof follows the rules one by one. Lean's \texttt{induction} on the certificate
-gives one goal per constructor. Each inner rule is handled by a lemma that maps a satisfying $N$
-to a satisfied child state, and each leaf rule by a lemma deriving \texttt{False}. The proof uses:
+The proof goes rule by rule: induction on the certificate gives one goal per constructor. The new
+rules rest on the following lemmas:
 \begin{itemize}
-\item the product formula $\h(N)=\prod_{p\mid N}\h(p^{v_p(N)})$ and the two-sided bounds on
-  $\h(p^e)$ (LOW, UP, JUMP);
-\item the counting inequality \eqref{eq:count}, via the smallest prime factors of the
-  anonymous cofactors (OVER, LOW);
-\item Euler's theorem, for the exponent steps in FIX and the parity cases in LAST and EXACT;
-\item Lemma~\ref{lem:chain} and a specification of the stripping functions, for chains;
-\item uniqueness of reduced fractions and $\gcd(\sigma(s^f),s^f)=1$, for LAST.
+\item Lemma~\ref{lem:vdecomp} (\texttt{v\_decomp});
+\item for a prime $x\equiv1\pmod r$, the count
+  $v_r(\sigma(x^E))\le\#\{q\in S:q\equiv1\ (r),\ q\ne x\}$, where $S$ contains every prime factor
+  of $\sigma(x^E)$ that is $\equiv1\pmod r$, via cyclotomic primitive divisors
+  (\texttt{v\_sigma\_le\_card});
+\item its variant for $x\equiv-1\pmod r$ and odd $E$, with the extra term $v_r(x+1)$
+  (\texttt{v\_sigma\_neg\_le});
+\item the LTE bound behind EXPB (\texttt{expb\_bound}), together with \texttt{expb\_mono};
+\item for SCAN and XSCAN, the coverage lemmas \texttt{scanChk\_spec} and \texttt{xChk\_spec} for
+  the binary-split interval checks.
 \end{itemize}
-One point needed care. In an early version, FIX accepted any tag $t\ne0$, but the invariant only
-gives parity information for $t\in\{1,2\}$. The final checker requires $t\in\{1,2\}$ or a forced
-parity. The certificates did not change, since the generator never produces other tags, but
-without this restriction the theorem would be false for arbitrary states.
+The final statement uses Mathlib's \texttt{Nat.Perfect} and \texttt{Nat.primeFactors} and nothing
+of ours.
 
-Two bugs found during development show why formal verification matters even for simple rules.
-(i) The first UP rule counted only the unknown primes not represented by anonymous cofactors.
-That is unsound, because a cofactor's primes are also unknown. (ii) The first LOW rule closed
-states with $L=2$ even when every listed entry was open. Both bugs appeared while stating the
-soundness lemmas, before any proof was attempted.
-
-\subsection{Chunking}\label{sec:chunks}
-A single \texttt{decide +kernel} on the $k=5$ certificate exceeded the kernel's deterministic
-limits, at $12$~GB of memory. We therefore cut the tree into subtrees of about $800$ nodes.
-Each cut point becomes a leaf \texttt{.hole}, and each chunk $i$ is checked against the list $T_i$
-of its children's root states:
-\[
-  \texttt{check } k\ T_i\ \mathit{st}_i\ c_i = \texttt{true}.
-\]
-Applying \texttt{check\_sound} bottom-up then proves $\forall N,\neg\Sat(k,\mathit{st}_i,N)$ for every
-chunk, the root chunk last. The chunk states come from a Python mirror of the checker; Lean
-re-verifies them, so they are not trusted. Chunk files compile in parallel.
+\subsection{Tasks and chunking}\label{sec:tasks}
+The generator is run as a set of \emph{tasks}. A task generates the subtree below a state with a
+node budget ($2\cdot10^4$ for $k=7$). Subtrees beyond the budget become \texttt{.hole} leaves and
+are new tasks. Each task is re-checked by a Python mirror of the checker, which also computes the
+exact states at its holes. A task becomes two Lean files:
+\begin{itemize}
+\item a file of \texttt{decide +kernel} chunks that imports only the checker;
+\item an assembly file that applies \texttt{check\_sound} to the chunks bottom-up, using the
+  theorems of the child tasks for the holes.
+\end{itemize}
+The chunk files of all tasks therefore compile in parallel. We observed that the memory the
+kernel needs for one declaration grows with the arithmetic performed in it, so chunks are cut by
+\emph{weight} rather than node count. A node has weight $1$; a SCAN or XSCAN node has weight
+$1+n/100$, where $n$ is the number of integers it covers. Cutting by node count, one task with
+$3\cdot10^6$ SCAN integers exceeded an 8~GB memory cap. Cutting by weight, it needs 7.0~GB.
 
 %======================================================================
-\section{Results}
+\section{Results}\label{sec:results}
 
-\begin{table}[h]
-\centering
-\begin{tabular}{rrrrrrrr}
+\begin{table}[h]\centering\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{rrrrrrrrrrrrr}
 \toprule
-$k$ & nodes & SPLIT & FIX & UP & JUMP & LOW & chunks \\
+$k$ & nodes & SPLIT & FIX & TYP & JUMP & LOW & UP/UPW & EXPB & VR & VRU & SCAN & XSCAN\\
 \midrule
-0,1 & 1 & 0 & 0 & 1 & 0 & 0 & 1\\
-2 & 51 & 2 & 41 & 8 & 0 & 0 & 1\\
-3 & 253 & 17 & 169 & 55 & 4 & 2 & 1\\
-4 & 1{,}827 & 134 & 1{,}210 & 366 & 58 & 27 & 3\\
-5 & 16{,}861 & 1{,}684 & 10{,}310 & 3{,}508 & 901 & 233 & 18\\
-6 & 1{,}023{,}826 & 177{,}276 & 500{,}902 & 227{,}636 & 93{,}812 & 12{,}145 & 1{,}167\\
+0--2 & 1,1,1 & & & & & & 1,1,1 & & & & & \\
+3 & 7 & 1 & 2 & 0 & 0 & 0 & 2 & 0 & 0 & 2 & 0 & 0\\
+4 & 140 & 11 & 52 & 10 & 6 & 7 & 31 & 2 & 11 & 9 & 1 & 0\\
+5 & 928 & 91 & 325 & 55 & 83 & 59 & 192 & 5 & 49 & 53 & 16 & 0\\
+6 & 7{,}662 & 962 & 2{,}338 & 455 & 907 & 357 & 1{,}537 & 34 & 382 & 459 & 231 & 0\\
+7 & 1{,}001{,}948 & 183{,}556 & 200{,}314 & 66{,}053 & 146{,}921 & 6{,}072 & 163{,}177 & 517 & 49{,}896 & 76{,}909 & 55{,}056 & 53{,}477\\
 \bottomrule
 \end{tabular}
-\caption{Certificate sizes (TYP nodes omitted: $0,0,6,32,225,12{,}055$). The column FIX includes BAD and
-OVER leaves.}
+\caption{Certificates used in the proof. FIX includes the OK, BAD and OVER chains. The $k=7$
+certificate covers $1.75\cdot10^7$ integers by SCAN and $3.9\cdot10^6$ by XSCAN.}
+\label{tab:sizes}
 \end{table}
 
-The full build of \texttt{Opn.OmegaSix} ($k\le5$) takes 225~s wall-clock time on 12 cores with a peak
-of 4.4~GB per process. The $k=6$ certificate is split into $1{,}167$ chunks in 292 files; building them
-seven at a time took 64 minutes, at most 3.4~GB per process, and the final assembly of
-\texttt{Opn.OmegaSeven} took 14~s. The generator produces the $k=6$ tree in about three minutes once
-factoring is delegated to FLINT; the Python reference checker independently accepts it.
+The $k\le6$ certificates (the proof of $\omega\ge7$) build in under a minute. For $k=7$ the
+pipeline works as follows:
+\begin{itemize}
+\item the generator and the mirror check take 241~s with 8 workers and produce 155 tasks;
+\item the conversion to Lean takes 104~s and produces 310 files (43~MB);
+\item the kernel check of the 155 chunk files takes 11{,}606~CPU-seconds, the largest 871~s;
+\item the assembly files take 394~s.
+\end{itemize}
+A rebuild from a clean state, of the checker, its soundness proof and all certificates for
+$k\le7$, took 1~h~42~min on a 12-core desktop, with two Lean processes under a 20~GB memory cap
+and at most 7.0~GB per process. The checker and soundness proof take 70~s and the certificates
+for $k\le6$ take 45~s.
 
-Kernel cost is dominated by primality. A trial-division check for $q<2^{20}$ costs up to
-about 50~ms, a 40-digit modular exponentiation about 7~ms, and a full Pratt certificate for a 40-digit
-prime about 170~ms; on average a $k=6$ node costs about 20~ms of kernel time.
+\rulepar{A smaller certificate.} With the open special prime $\pi\equiv-1\pmod r$ admitted in VR
+and SKIPFIX switched off (Section~\ref{sec:ablation}), the generator produces a $k=7$ certificate
+of $455{,}471$ nodes in 74 tasks. It gives a second proof,
+\texttt{Opn.odd\_perfect\_omega\_ge\_eight\_v}, with the same statement and the same three axioms.
+Its chunk files take $3{,}715$ CPU-seconds in the kernel (largest $1{,}712$~s) and its assembly
+files $190$~s, a third of the first certificate.
+
+\subsection{Ablation}\label{sec:ablation}
+Table~\ref{tab:ablation} gives the size of the generated tree when one rule or heuristic is
+switched off and everything else is kept (\texttt{claude/ablation.sh}). The reference row uses
+the current generator. For $k=6$ it gives $7{,}584$ nodes, against the $7{,}662$ of the
+certificate in the proof, which was generated before XSCAN existed.
+
+\begin{table}[h]\centering\small
+\begin{tabular}{lrr}
+\toprule
+switched off & $k=6$ & $k=7$\\
+\midrule
+nothing (reference) & 7{,}584 & 1{,}001{,}948\\
+VR & 33{,}638 & $>7.6\cdot10^6$\\
+VRU & 115{,}126 & $>2.0\cdot10^7$\\
+VR and VRU & 162{,}330 & \\
+SCAN & 14{,}243 & 6{,}546{,}365\\
+XSCAN & 7{,}662 & 1{,}539{,}342\\
+EXPB & 7{,}672 & 1{,}004{,}899\\
+UPW over actual candidates (plain UP) & 9{,}100 & 1{,}089{,}771\\
+SKIPFIX & 9{,}140 & 500{,}646\\
+LADDER & 7{,}584 & no task finished\\
+LADDER2 & 7{,}584 & $>1.6\cdot10^7$\\
+UNB & 7{,}584 & $>4.2\cdot10^6$\\
+QUICKOVER & 7{,}584 & 1{,}001{,}948\\
+all of VR, VRU, EXPB, SCAN, XSCAN & 498{,}461 & \\
+\bottomrule
+\end{tabular}
+\caption{Tree size with one rule or heuristic switched off. For $k=7$ each run had 900~s with
+8 workers; ``$>$'' marks a run stopped at that limit, with the nodes counted so far. Without LADDER
+not one task of $2\cdot10^5$ nodes finished in 900~s. QUICKOVER only saves factoring time.}
+\label{tab:ablation}
+\end{table}
+SKIPFIX, which helps for $k=6$, doubles the $k=7$ tree. Switching it off gives a $k=7$ tree of
+$500{,}646$ nodes, which we have not yet turned into a certificate.
+
+%======================================================================
+\section{Limits of abundancy-local certificates}\label{sec:limits}
+
+\begin{definition}
+Fix $k$. A \emph{node} $\nu$ describes a set $S(\nu)$ of odd integers $N$ with $\omega(N)=k$ that
+have Euler's form: exactly one prime has odd exponent, and that prime and its exponent are
+$\equiv1\pmod4$. The node is given by:
+\begin{itemize}
+\item a set $P_\nu$ of listed primes, each with a set $A_p$ of allowed exponents and a type tag;
+\item a bound $q_{0,\nu}$: every prime of $N$ below $q_{0,\nu}$ is listed;
+\item optionally an interval for the smallest unlisted prime.
+\end{itemize}
+A certificate is a finite tree whose root describes all such $N$ and whose inner nodes split
+$S(\nu)$ exhaustively by one of the following:
+\begin{enumerate}
+\item[(S1)] \emph{next prime}: for the least unlisted prime $q\ge q_{0,\nu}$, branch on $q\mid N$
+  (add $q$ to $P$) or $q\nmid N$; in both children $q_0:=q+1$;
+\item[(S2)] \emph{exponent}: split some $A_p$ into $A_p\cap F$ and $A_p\setminus F$;
+\item[(S3)] \emph{type} or \emph{interval} splits on the special prime or the next prime;
+\item[(S4)] any split in which every child but one has some finite $A_p$, and the remaining child
+  differs from $\nu$ only by a finite $A_p$ being removed or by (S1)--(S3).
+\end{enumerate}
+The certificate is \emph{abundancy-local} if every leaf $\lambda$ is closed by one of the
+following:
+\begin{itemize}
+\item LOW: $\h(N)>2$ for all $N\in S(\lambda)$;
+\item UP: $\h(N)<2$ for all $N\in S(\lambda)$;
+\item a rule valid only when some $A_p$, $p\in P_\lambda$, is finite (chains, LAST);
+\item a finite $S(\lambda)$ (EXACT).
+\end{itemize}
+\end{definition}
+
+Our rules other than VR, VRU, EXPB, SCAN and XSCAN are of this kind. FIX with an OK chain adds
+primes only in its exact branch, which has a finite $A_p$, so it is an (S4) split. JUMP is an
+interval split whose lower child is closed by LOW.
+
+\begin{theorem}\label{thm:forced}
+Let $K$ be a set of $j\le k-2$ odd primes with $H(K)=\prod_{p\in K}p/(p-1)<2$. Put $r=k-j$ and let
+$q>\max K$ be a prime such that:
+\begin{enumerate}
+\item[(i)] $H(K)\,q/(q-1)\le2$;
+\item[(ii)] $H(K)\prod_{i=1}^{r}q_i/(q_i-1)>2$, where $q=q_1<\dots<q_r$ are the $r$ smallest primes
+  $\ge q$, the last one replaced by the least prime $>q_{r-1}$ that is $\equiv1\pmod4$ if
+  $K\cup\{q_1,\dots,q_{r-1}\}$ has no prime $\equiv1\pmod4$ and $q_r\equiv3\pmod4$.
+\end{enumerate}
+Then every abundancy-local certificate for $\omega(N)=k$ has a node $\nu$ with
+$P_\nu=K\cup\{q\}$ in which every $A_p$ is infinite.
+\end{theorem}
+
+\begin{proof}
+The tree is finite, so there is an $E$ larger than every element of every finite $A_p$ and every
+exponent of every element of every finite $S(\lambda)$. By~(ii) and
+$\h(p^a)\to p/(p-1)$, we can choose exponents $a_p>E$, $p\in K\cup\{q_1,\dots,q_r\}$, such that
+\begin{itemize}
+\item the exponent of one prime $\equiv1\pmod4$ is $\equiv1\pmod4$ and all others are even;
+\item $N=\prod p^{a_p}$ satisfies $\h(N)>2$.
+\end{itemize}
+Such a prime exists by the choice of $q_r$. Then $N$ lies in $S(\text{root})$. Follow $N$ down
+the tree: at each split exactly one child contains $N$. Since all exponents exceed $E$, $N$ never
+enters a child with a finite $A_p$ for one of its primes. So along the path the listed set grows
+only by (S1), in increasing order, and $N$ reaches a leaf $\lambda$ whose $A_p$ are all infinite.
+We now rule out each kind of leaf.
+\begin{itemize}
+\item $\lambda$ is not closed by a finite-$A_p$ rule, since all its $A_p$ are infinite.
+\item $\lambda$ is not EXACT, since $N\in S(\lambda)$ has exponents $>E$.
+\item $\lambda$ is not UP, since $\h(N)>2$.
+\end{itemize}
+Hence $\lambda$ is LOW.
+
+The primes of $N$ up to $q$ are exactly $K\cup\{q\}$. Suppose $P_\lambda\not\supseteq K\cup\{q\}$,
+and let $p^*$ be the least prime of $K\cup\{q\}$ not in $P_\lambda$. Listed primes are never
+removed, so $p^*$ is unlisted at every node of the path. Every prime of $N$ below $q_0$ is listed,
+so $q_0\le p^*$ at every node of the path. Hence every (S1) step on the path is at a prime
+$\le p^*$, and the primes it adds are primes of $N$ below $p^*$. Primes enter $P$ along the path
+only by (S1), so $P_\lambda\subseteq(K\cup\{q\})\setminus\{p^*\}$, and $q_{0,\lambda}\le p^*\le q$.
+
+For $t\ge q_2$, let $N'_t$ be $N$ with $q_2,\dots,q_r$ replaced by primes
+$t\le Q_2<\dots<Q_r$, keeping the exponents, and with $Q_i\equiv q_i\pmod4$. Then $N'_t$ has the
+same listed primes, exponents and types as $N$. Its primes below $q_{0,\lambda}$ are those of $N$,
+and its least unlisted prime is $p^*$, as for $N$. Hence $N'_t\in S(\lambda)$, and LOW gives
+$\h(N'_t)>2$. But
+\[
+  \h(N'_t)=\prod_{p\in K\cup\{q\}}\h(p^{a_p})\prod_{i\ge2}\h(Q_i^{a_{q_i}})
+  \xrightarrow[t\to\infty]{}\prod_{p\in K\cup\{q\}}\h(p^{a_p})<H(K)\frac{q}{q-1}\le2,
+\]
+a contradiction. Therefore $P_\lambda\supseteq K\cup\{q\}$.
+
+Consider the (S1) step on the path that adds $q$. Just after it, $q_0=q+1$, so every prime of $N$
+up to $q$ is listed, and these are exactly $K\cup\{q\}$. No larger prime is listed yet. That node
+$\nu$ has $P_\nu=K\cup\{q\}$, and all its $A_p$ are infinite because it lies on the path of $N$.
+\end{proof}
+
+Since $q=\max(K\cup\{q\})$, distinct pairs $(K,q)$ give distinct nodes. The number $\LB(k)$ of such
+pairs, summed over $j$, is therefore a lower bound for the size of every abundancy-local
+certificate, DAG-shaped ones included. Conditions (i) and (ii) say that $q$ lies in an interval
+$[A_K,\approx rA_K)$ with $A_K=2/(2-H(K))$. The extremal sets come from Fermat primes:
+$H(\{3,5,17,257,65537\})=2-2^{-31}$, so for $k=7$ each of the $190{,}335{,}584$ primes in
+$[2^{32},2^{33})$ is a forced sixth prime. We computed $\LB(k)$ exactly for $k\le7$ by enumerating
+the forced pairs level by level, counting primes in the last level by a segmented sieve. For $k=8$ a
+single configuration suffices for a rigorous bound: $K=\{3,5,17,257,65537,4294967311\}$, the greedy
+extension of the Fermat set, admits more than $2.1\cdot10^{16}$ primes $q$, by the bounds
+$x/\ln x<\pi(x)<1.25506\,x/\ln x$ of Rosser and Schoenfeld~\cite{rs62}. A semi-analytic estimate,
+with the levels up to $k-3$ enumerated exactly and $\mathrm{li}$ for the prime counts, gives
+$\LB(8)\approx7\cdot10^{17}$ (Table~\ref{tab:lb}).
+
+\begin{table}[h]\centering
+\begin{tabular}{rrrr}
+\toprule
+$k$ & $\LB(k)$ & our certificate (nodes) & nodes $+$ SCAN/XSCAN candidates\\
+\midrule
+5 & 117 & 928 & 953\\
+6 & 18{,}212 & 7{,}662 & 10{,}262\\
+7 & 610{,}948{,}396 & 1{,}001{,}948 & 6{,}690{,}860\\
+8 & $>2.1\cdot10^{16}$ ($\approx7\cdot10^{17}$) & -- & --\\
+\bottomrule
+\end{tabular}
+\caption{Forced nodes of abundancy-local certificates (Theorem~\ref{thm:forced}) and our
+certificates. In the last column every candidate of an interval rule (an integer prime to 30,
+not listed) is counted as a node.}
+\label{tab:lb}
+\end{table}
+
+Because of the rules outside the class, our certificates are not bound by $\LB(k)$. For $k=6$ the
+certificate is already smaller than $\LB(6)$. For $k=7$ it is $91$ times smaller than $\LB(7)$,
+even when every SCAN and XSCAN candidate is counted. Our $k=7$ certificate never branches on a prime above
+$2.9\cdot10^8$ (the largest SPLIT prime is $280{,}390{,}897$), and its interval rules cover
+$2.1\cdot10^7$ integers in all. So none of the $1.9\cdot10^8$ forced sixth primes in
+$[2^{32},2^{33})$ is examined individually. By Theorem~\ref{thm:forced} this is possible only
+through rules outside the class. VR and VRU were designed for this configuration: large powers of
+the Fermat primes $3,5,17,257,65537$ are needed to bring $H(K)$ close to $2$, and they force
+$v_r(N)$ to be large, which the valuation count bounds. The
+doubly exponential growth of $\LB$ ($\log_2(2-H)^{-1}=31,59,115,227$ for the greedy extension of
+the Fermat set) shows that with abundancy-local rules alone, $\omega\ge8$ is about the last bound
+within reach.
 
 %======================================================================
 \section{Discussion}
 
-The soundness theorem is independent of $k$; extending the result means producing larger
-certificates. The tree grows by a factor of about $60$ from $k=5$ to $k=6$; a run for $k=7$ passed $1.1\times10^7$
-nodes before we stopped it, and at about 20~ms per node a $k=7$ certificate of the same kind would need
-well over $10^2$ CPU-hours of kernel time. A first formal proof of $\omega(N)\ge8$ therefore needs
-stronger pruning, not just more computation; note that the $k=6$ tree contains no repeated states, so
-sharing subtrees does not help. Pomerance's and Hagis's proofs use number-theoretic shortcuts (e.g.\
-Zsigmondy-type arguments and special handling of $3\mid N$) that our generator does not use, and
-which would shrink the certificates further at the price of more formalized theory.
+The soundness theorem is independent of $k$, so extending the result means producing larger
+certificates. Their size is governed by the valuation rules and the search heuristics, not by
+the checker.
+For $k=8$ (that is, $\omega\ge9$) we ran the generator with the extended VR rule and without
+SKIPFIX for 4~hours on 8 cores. It produced $3.47\cdot10^8$ nodes and was still far from done:
+unexplored states with only one to three listed primes remained. At the $8.2$~ms per node that the
+kernel needed for the smaller $k=7$ certificate, this lower bound alone is more than 790 CPU-hours.
+So $\omega\ge9$ needs rules that shrink the tree by at least an order of magnitude. A profile of the
+earlier run found one such pattern, an open special prime $\pi\equiv-1\pmod{15}$ next to large
+powers of $3$ and $5$, which led to the extension of VR in Section~\ref{sec:newrules}.
 
-\paragraph{Reproducibility.} All code, certificates and build logs are available at \url{https://github.com/TomoTesten/odd-perfect-omega}.
+\rulepar{Reproducibility.} All code, certificates, generator settings and build logs are at
+\url{https://github.com/TomoTesten/odd-perfect-omega}. The $k=7$ certificate is produced by
+\texttt{certpipe.py 7 8 20000} with the settings recorded in the repository, converted by
+\texttt{certpipe2lean.py}, and built with \texttt{LEAN\_NUM\_THREADS=2 lake build Opn.OmegaEight}.
 
-\paragraph{Acknowledgments.} The Lean development, the certificate generator and a first draft of this
-paper were produced with the assistance of AI tools (Anthropic's Claude and OpenAI's Codex). All
-mathematical claims are checked by the Lean kernel; the author takes responsibility for the content.
+\rulepar{Acknowledgments.} The Lean development, the certificate generator and a first draft of
+this paper were produced with the assistance of AI tools (Anthropic's Claude and OpenAI's Codex).
+All mathematical claims about the certificates are checked by the Lean kernel; the author takes
+responsibility for the content.
 
 \begin{thebibliography}{99}
 \bibitem{sylvester} J.~J. Sylvester, \emph{Sur l'impossibilit\'e de l'existence d'un nombre parfait
   impair qui ne contient pas au moins 5 diviseurs premiers distincts}, C.~R. Acad. Sci. Paris
   \textbf{106} (1888), 522--526.
+\bibitem{gradstein} I.~S. Gradstein, \emph{On odd perfect numbers} (Russian), Mat. Sb. \textbf{32}
+  (1925), 476--510.
 \bibitem{kuhnel} U.~K\"uhnel, \emph{Versch\"arfung der notwendigen Bedingungen f\"ur die Existenz
   von ungeraden vollkommenen Zahlen}, Math. Z. \textbf{52} (1949), 202--211.
 \bibitem{pomerance} C.~Pomerance, \emph{Odd perfect numbers are divisible by at least seven distinct
@@ -327,16 +595,20 @@ mathematical claims are checked by the Lean kernel; the author takes responsibil
   thesis, Pennsylvania State University, 1979.
 \bibitem{hagis} P.~Hagis, Jr., \emph{Outline of a proof that every odd perfect number has at least
   eight prime factors}, Math. Comp. \textbf{35} (1980), 1027--1032.
+\bibitem{nielsen03} P.~P. Nielsen, \emph{An upper bound for odd perfect numbers}, Integers \textbf{3}
+  (2003), A14.
 \bibitem{nielsen9} P.~P. Nielsen, \emph{Odd perfect numbers have at least nine distinct prime
   factors}, Math. Comp. \textbf{76} (2007), 2109--2126.
 \bibitem{nielsen10} P.~P. Nielsen, \emph{Odd perfect numbers, Diophantine equations, and upper
   bounds}, Math. Comp. \textbf{84} (2015), 2549--2567.
-\bibitem{ochemrao} P.~Ochem and M.~Rao, \emph{Odd perfect numbers are greater than $10^{1500}$},
-  Math. Comp. \textbf{81} (2012), 1869--1877.
+\bibitem{voight} J.~Voight, \emph{On the nonexistence of odd perfect numbers}, MASS selecta,
+  Amer. Math. Soc., 2003, 293--300.
+\bibitem{rs62} J.~B. Rosser and L.~Schoenfeld, \emph{Approximate formulas for some functions of prime
+  numbers}, Illinois J. Math. \textbf{6} (1962), 64--94.
 \bibitem{pratt} V.~R. Pratt, \emph{Every prime has a succinct certificate}, SIAM J. Comput.
   \textbf{4} (1975), 214--220.
 \bibitem{mathlib} The mathlib Community, \emph{The Lean mathematical library}, CPP 2020.
-\bibitem{sophie} A.~R. Sophie, \emph{OddPerfectNumber: odd perfect numbers in Lean~4},
+\bibitem{sophie} \texttt{adamrsophie}, \emph{OddPerfectNumber}, Lean~4 repository,
   \url{https://github.com/adamrsophie/OddPerfectNumber} (accessed December 2026).
 \bibitem{lean4} L.~de Moura and S.~Ullrich, \emph{The Lean 4 theorem prover and programming
   language}, CADE-28 (2021).

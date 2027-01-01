@@ -1,3 +1,4 @@
+import os
 #!/usr/bin/env python3
 """Reference checker: a line-by-line mirror of lean/Opn/Checker.lean (Nat semantics).
 
@@ -7,10 +8,7 @@ check(k, st, tree, T, on_node) returns True/False; `on_node(st, tree)` is called
 Usage: certcheck.py K   -- independent re-check of certs/k{K}.json
 """
 import json
-import os
 import sys
-
-HERE = os.path.dirname(os.path.abspath(__file__))
 from math import gcd
 
 sys.setrecursionlimit(1_000_000)
@@ -273,14 +271,279 @@ def check(k, st, t, T=(), on_node=None):
         return st2 is not None and k < len(st2[0]) + len(st2[1])
     if tag == "HOLE":
         return st in T
+    if tag == "VR":
+        return vr_ok(k, st, t[1])
+    if tag == "XSCAN":
+        b, E, exc, child = t[1], t[2], t[3], t[4]
+        return x_state(k, st, b, E, exc) and check(k, (K, A, b + 1), child, T, on_node)
+    if tag == "SCAN":
+        b, exc, child = t[1], t[2], t[3]
+        return scan_state(k, st, b, exc) and check(k, (K, A, b + 1), child, T, on_node)
+    if tag == "VRU":
+        return vru_ok(k, st, t[1], t[2])
+    if tag == "EXPB":
+        return expb_ok(k, st, t[1])
+    if tag == "UPW":
+        if not (len(K) + len(A) <= k and 2 <= q0):
+            return False
+        r = up_scan(K, q0, t[1], nat_sub(k, len(K)))
+        if r is None:
+            return False
+        f = up_b(K, q0, 0)
+        return f[0] * r[0] < 2 * (f[1] * r[1])
     return False
+
+
+def up_scan(K, n, ws, u):
+    """mirror of Checker.upScan"""
+    a, b = 1, 1
+    i = 0
+    while u > 0:
+        if i >= len(ws):
+            return None
+        w = ws[i]
+        if w == 0:
+            if find_entry(K, n) is None:
+                return None
+        elif w == 1:
+            if n < 2:
+                return None
+            a, b, u = a * n, b * (n - 1), u - 1
+        else:
+            if not (w < n and n % w == 0):
+                return None
+        n, i = n + 1, i + 1
+    return a, b
+
+
+def v_bound(f, p, r, j):
+    """mirror of Checker.vBound"""
+    while f > 0:
+        if pow_mod(p, nat_sub(r, 1), r ** (j + 1)) != 1:
+            return j
+        f, j = f - 1, j + 1
+    return None
+
+
+def c_bound(p, K):
+    """mirror of Checker.cBound"""
+    c = 1
+    for x in K:
+        if x[0] == p:
+            continue
+        j = v_bound(256, p, x[0], 1)
+        if j is None:
+            return None
+        c *= x[0] ** j
+    return c
+
+
+
+def v_count(fuel, r, n):
+    c = 0
+    while fuel > 0 and n % r == 0 and n != 0:
+        n //= r; c += 1; fuel -= 1
+    return c
+
+
+def v_up(r, n):
+    c = v_count(256, r, n)
+    return c if n % r ** (c + 1) != 0 else None
+
+
+def vr_term(r, m, x):
+    p, fixd, e, t = x
+    if p == r:
+        return 0
+    if fixd:
+        return v_up(r, sig(p, e))
+    if p % r == 1:
+        return nat_sub(m, 1)
+    if t == 1 and p % r == r - 1:
+        c = v_up(r, p + 1)
+        return None if c is None else c + m
+    return 0
+
+
+def is_fermat(r):
+    return r in (3, 5, 17, 257, 65537)
+
+
+def scan_j(A, B, f, J):
+    """mirror of Opn.Cert.scanJ"""
+    for _ in range(f):
+        if A * (J * J + J + 1) <= 2 * B * (J * J):
+            return J
+        J += 1
+    return J
+
+
+def scan_j0(a1, b1, p):
+    A = a1 * (p * p + p + 1); B = b1 * (p * p)
+    D = nat_sub(2 * B, A)
+    J0 = nat_sub(A + D, 1) // D if D else 0
+    return scan_j(A, B, 4, J0)
+
+
+def scan_fin(a2, b2, p, J):
+    return 2 <= J and a2 * p * J <= 2 * b2 * nat_sub(p, 1) * nat_sub(J, 1)
+
+
+def scan_ok(a1, b1, a2, b2, p):
+    return 2 * (b1 * (p * p)) <= a1 * (p * p + p + 1) or scan_fin(a2, b2, p, scan_j0(a1, b1, p))
+
+
+def scan_skip(K, n):
+    return n % 2 == 0 or n % 3 == 0 or n % 5 == 0 or listed(K, n)
+
+
+def scan_blk(K, a1, b1, a2, b2, lo, ln):
+    """mirror of scanBlk 64 lo len (= scanLin over [lo, lo+len))"""
+    return all(scan_skip(K, n) or scan_ok(a1, b1, a2, b2, n) for n in range(lo, lo + ln))
+
+
+def scan_w(K, a2, b2, p, c, ws):
+    for w in ws:
+        if w == 0:
+            if not listed(K, c):
+                return False
+        elif w == 1:
+            return scan_fin(a2, b2, p, c)
+        else:
+            if not (w < c and c % w == 0):
+                return False
+        c += 1
+    return False
+
+
+def scan_exc_ok(K, a1, b1, a2, b2, e):
+    if e[0] == "d":
+        p, w = e[1], e[2]
+        return 1 < w < p and p % w == 0
+    p, ws = e[1], e[2]
+    return scan_w(K, a2, b2, p, scan_j0(a1, b1, p), ws)
+
+
+def scan_state(k, st, b, exc):
+    """mirror of Opn.Cert.scanState"""
+    K, A, q0 = st
+    if not (nat_sub(k, len(K)) == 2 and special_used(K) and 5 < q0):
+        return False
+    a1, b1 = low_b(K)
+    a2, b2 = up_b(K, q0, 0)
+    lo = q0
+    for e in exc:
+        p = e[1]
+        if not (lo <= p and scan_blk(K, a1, b1, a2, b2, lo, nat_sub(p, lo))
+                and scan_exc_ok(K, a1, b1, a2, b2, e)):
+            return False
+        lo = p + 1
+    return scan_blk(K, a1, b1, a2, b2, lo, nat_sub(b + 1, lo))
+
+
+def x_allow(su, n, a):
+    return a % 2 == 0 or (not su and n % 4 == 1 and a % 4 == 1)
+
+
+def x_low(K, su, n, m):
+    """mirror of Opn.Cert.xLow"""
+    return all((not x_allow(su, n, a)) or strip_listed(K, odd_part(sig(n, a))) != 1 for a in range(1, m + 1))
+
+
+def x_ok(K, su, E, n):
+    """mirror of Opn.Cert.xOk"""
+    C = c_bound(n, K)
+    return C is not None and 2 * C * (E + 1) < n ** E and x_low(K, su, n, nat_sub(E, 1))
+
+
+def x_state(k, st, b, E, exc):
+    """mirror of Opn.Cert.xscanState"""
+    K, A, q0 = st
+    if not (len(K) + 1 == k and 5 < q0):
+        return False
+    su = special_used(K)
+    lo = q0
+    for p, w in exc:
+        if not (lo <= p and all(scan_skip(K, n) or x_ok(K, su, E, n) for n in range(lo, p))
+                and 1 < w < p and p % w == 0):
+            return False
+        lo = p + 1
+    return all(scan_skip(K, n) or x_ok(K, su, E, n) for n in range(lo, b + 1))
+
+
+def no_special(K):
+    """mirror of Opn.Cert.noSpecial"""
+    return all((x[2] % 2 == 0) if x[1] else (x[3] == 2 or x[0] % 4 == 3) for x in K)
+
+
+def vru_t(k, st, r):
+    """mirror of Opn.Cert.vruT (Opn/VruRule.lean)."""
+    K, A, q0 = st
+    y = find_entry(K, r)
+    if y is None:
+        return 0
+    if not is_fermat(r):
+        return 0
+    m = sum(1 for x in K if x[0] % r == 1) + nat_sub(k, len(K))
+    B = 0
+    for x in K:
+        tm = vr_term(r, m, x)
+        if tm is None:
+            return 0
+        B += tm
+    return nat_sub(emin_eff(special_used(K), y), B + nat_sub(k, len(K)) * nat_sub(m, 1) + 1)
+
+
+def vru_ok(k, st, r, ws):
+    """mirror of Opn.Cert.vruOk"""
+    K, A, q0 = st
+    if not (no_special(K) and 1 <= nat_sub(k, len(K))):
+        return False
+    w = up_scan(K, q0, ws, nat_sub(nat_sub(k, len(K)), 1))
+    if w is None:
+        return False
+    P = nat_sub(2 * r ** vru_t(k, st, r), 1)
+    f = up_b(K, q0, 0)
+    return f[0] * w[0] * P < 2 * (f[1] * w[1] * nat_sub(P, 1))
+
+
+def vr_ok(k, st, r):
+    """mirror of Opn.Cert.vrOk (Opn/VrRule.lean)."""
+    K, A, q0 = st
+    y = find_entry(K, r)
+    if y is None:
+        return False
+    if not (is_fermat(r) and special_used(K)):
+        return False
+    m = sum(1 for x in K if x[0] % r == 1) + nat_sub(k, len(K))
+    B = 0
+    for x in K:
+        tm = vr_term(r, m, x)
+        if tm is None:
+            return False
+        B += tm
+    return B + nat_sub(k, len(K)) * nat_sub(m, 1) < emin_eff(special_used(K), y)
+
+def expb_ok(k, st, p):
+    """mirror of Checker.expbOk"""
+    K, A, q0 = st
+    if not (len(K) == k and len(A) == 0):
+        return False
+    x = find_entry(K, p)
+    if x is None or x[1]:
+        return False
+    C = c_bound(p, K)
+    if C is None:
+        return False
+    e = emin_eff(special_used(K), x)
+    return 2 * C * (e + 1) < p ** e
 
 
 ROOT = ((), (), 3)
 
 if __name__ == "__main__":
     k = int(sys.argv[1])
-    d = json.load(open(os.path.join(HERE, "certs", f"k{k}.json")))
+    d = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "certs", f"k{k}.json")))
     cnt = [0]
     ok = check(k, ROOT, d["tree"], on_node=lambda s, t: cnt.__setitem__(0, cnt[0] + 1))
     print(f"k={k}: reference check {'PASSED' if ok else 'FAILED'} ({cnt[0]} nodes)")

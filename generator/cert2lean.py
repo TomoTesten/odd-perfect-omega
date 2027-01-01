@@ -12,8 +12,6 @@ import json
 import os
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import certcheck  # noqa: E402
 
@@ -57,6 +55,10 @@ def children(t):
         return [t[2], t[3]]
     if tag == "FIX":
         return [c for c in (t[4], t[5]) if c is not None]
+    if tag == "SCAN":
+        return [t[3]]
+    if tag == "XSCAN":
+        return [t[4]]
     return []
 
 
@@ -64,7 +66,9 @@ def main():
     k = int(sys.argv[1])
     CHUNK = int(sys.argv[2]) if len(sys.argv) > 2 else 800
     PER_FILE = int(sys.argv[3]) if len(sys.argv) > 3 else 20
-    tree = json.load(open(os.path.join(HERE, "certs", f"k{k}.json")))["tree"]
+    src = os.environ.get("CERT_JSON", os.path.join(os.path.dirname(os.path.abspath(__file__)), "certs", f"k{k}.json"))
+    CD = os.environ.get("CERTDIR", "Certs")            # Lean folder / module prefix (default: Certs)
+    tree = json.load(open(src))["tree"]
 
     # states of all nodes
     state = {}
@@ -96,6 +100,25 @@ def main():
         tag = t[0]
         if tag in ("LOW", "UP", "EXACT"):
             return "." + tag.lower()
+        if tag == "EXPB":
+            return f"(.expb {t[1]})"
+        if tag == "VR":
+            return f"(.vr {t[1]})"
+        if tag == "VRU":
+            return "(.vru " + str(t[1]) + " [" + ", ".join(str(w) for w in t[2]) + "])"
+        if tag == "XSCAN":
+            ex = ", ".join(f"({p}, {w})" for p, w in t[3])
+            return f"(.xscan {t[1]} {t[2]} [{ex}] {render(t[4], False, kids)})"
+        if tag == "SCAN":
+            ex = []
+            for e in t[2]:
+                if e[0] == "d":
+                    ex.append(f"(.d {e[1]} {e[2]})")
+                else:
+                    ex.append(f"(.w {e[1]} [" + ", ".join(str(w) for w in e[2]) + "])")
+            return f"(.scan {t[1]} [" + ", ".join(ex) + f"] {render(t[3], False, kids)})"
+        if tag == "UPW":
+            return "(.upw [" + ", ".join(str(w) for w in t[1]) + "])"
         if tag == "LAST":
             w = t[1]
             if w[0] == "one":
@@ -138,32 +161,32 @@ def main():
         term = render(t, True, kids)
         chunks.append((index[id(t)], term, [index[c] for c in kids], state[id(t)]))
 
-    base = os.path.join(HERE, "..", "lean", "Opn", "Certs", f"K{k}")
+    base = os.path.join(os.environ.get("OPN_LEAN", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lean", "Opn")), CD, f"K{k}")
     os.makedirs(base, exist_ok=True)
     for f in os.listdir(base):
         os.remove(os.path.join(base, f))
-    ns = f"Opn.Cert.K{k}"
+    ns = f"Opn.Cert.K{k}" if CD == "Certs" else f"Opn.Cert.{CD}.K{k}"
     hdr = ["set_option maxRecDepth 1000000", "set_option maxHeartbeats 0", "",
            f"namespace {ns}", "open Opn.Cert", ""]
     # states of all chunk roots
     out = ["import Opn.Checker", ""] + hdr
     for i, _, _, st in chunks:
-        out.append(f"def st{i} : St := {lean_state(st)}")
+        out.append(f"noncomputable def st{i} : St := {lean_state(st)}")
     out.append(f"end {ns}")
     open(f"{base}/States.lean", "w").write("\n".join(out) + "\n")
     nfiles = (len(chunks) + PER_FILE - 1) // PER_FILE
     for fi in range(nfiles):
         part = chunks[fi * PER_FILE:(fi + 1) * PER_FILE]
-        out = [f"import Opn.Certs.K{k}.States", ""] + hdr
+        out = [f"import Opn.{CD}.K{k}.States", ""] + hdr
         for i, term, kids, st in part:
-            out.append(f"def T{i} : List St := [{', '.join(f'st{j}' for j in kids)}]")
-            out.append(f"def c{i} : Cert := {term}")
+            out.append(f"noncomputable def T{i} : List St := [{', '.join(f'st{j}' for j in kids)}]")
+            out.append(f"noncomputable def c{i} : Cert := {term}")
             out.append(f"theorem ok{i} : check {k} T{i} st{i} c{i} = true := by decide +kernel")
             out.append("")
         out.append(f"end {ns}")
         open(f"{base}/P{fi}.lean", "w").write("\n".join(out) + "\n")
     # assembly: chunks are in post-order, so children are proved first
-    out = ["import Opn.Soundness"] + [f"import Opn.Certs.K{k}.P{fi}" for fi in range(nfiles)] + [""]
+    out = ["import Opn.Soundness"] + [f"import Opn.{CD}.K{k}.P{fi}" for fi in range(nfiles)] + [""]
     out += [f"namespace {ns}", "open Opn.Cert", ""]
     for i, _, kids, _ in chunks:
         hT = "allUnsat_nil"

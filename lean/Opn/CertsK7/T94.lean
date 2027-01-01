@@ -1,0 +1,14 @@
+import Opn.Checker
+
+set_option maxRecDepth 1000000
+set_option maxHeartbeats 0
+
+namespace Opn.Cert.CertsK7.T94
+open Opn.Cert
+
+noncomputable def st0 : St := ⟨[⟨3, false, 22, 0⟩, ⟨7, true, 2, 0⟩, ⟨19, false, 8, 0⟩, ⟨13, false, 10, 2⟩, ⟨719, false, 4, 0⟩], [], 1950⟩
+noncomputable def T0 : List St := []
+noncomputable def c0 : Cert := (.split 1951 .small [2] (.fixBad 1951 2 (.bad 79 .small) (.jump 2290 (.upw [2, 29, 2, 1]))) (.split 1973 .small [2, 3, 2, 5, 2, 19, 2, 3, 2, 37, 2, 13, 2, 3, 2, 7, 2, 11, 2, 3, 2] (.typ 1973 (.fixBad 1973 1 (.bad 47 .small) (.jump 2260 (.upw [2, 7, 2, 31, 2, 3, 2, 1]))) (.vru 3 [])) (.split 1979 .small [2, 5, 2, 3, 2] (.vru 3 []) (.split 1987 .small [2, 7, 2, 3, 2, 5, 2] (.fixBad 1987 2 (.bad 37 .small) (.jump 2242 (.upw [2, 1]))) (.split 1993 .small [2, 3, 2, 11, 2] (.typ 1993 (.vr 3) (.fixOk 1993 2 (.ok [(1324681, (.pratt 22 (.cons 2 .small (.cons 3 .small (.cons 5 .small (.cons 7 .small (.cons 19 .small (.cons 83 .small .nil))))))))] 0) .up (.jump 2235 (.upw [3, 2, 1])))) (.split 1997 .small [2, 3, 2] (.typ 1997 (.fixBad 1997 1 (.bad 37 .small) (.jump 2230 (.upw [2, 23, 2, 7, 2, 3, 2, 1]))) (.vru 3 [])) (.split 1999 .small [2] (.fixBad 1999 2 (.bad 61 .small) (.jump 2227 (.upw [17, 2, 3, 2, 23, 2, 7, 2, 3, 2, 1]))) (.split 2003 .small [2, 3, 2] (.vru 3 []) (.split 2011 .small [2, 5, 2, 3, 2, 7, 2] (.fixOk 2011 2 (.ok [(14821, .small)] 0) .up (.jump 2212 (.upw [2, 1]))) (.split 2017 .small [2, 3, 2, 5, 2] (.typ 2017 (.vr 3) (.fixBad 2017 2 (.bad 331 .small) (.jump 2205 (.upw [3, 2, 1])))) (.split 2027 .small [2, 3, 2, 43, 2, 7, 2, 3, 2] (.vru 3 []) (.split 2029 .small [2] (.typ 2029 (.vr 3) (.fixOk 2029 2 (.ok [(1372957, (.pratt 2 (.cons 2 .small (.cons 3 .small (.cons 13 .small (.cons 677 .small .nil))))))] 0) .up (.jump 2191 (.upw [7, 2, 3, 2, 5, 2, 13, 2, 3, 2, 31, 2, 1])))) (.split 2039 .small [2, 3, 2, 19, 2, 5, 2, 3, 2] (.vru 3 []) (.split 2053 .small [2, 13, 2, 3, 2, 5, 2, 23, 2, 3, 2, 7, 2] (.typ 2053 (.vr 3) (.fixBad 2053 2 (.bad 157 .small) (.jump 2164 (.upw [2, 5, 2, 11, 2, 3, 2, 13, 2, 41, 2, 3, 2, 7, 2, 1])))) (.split 2063 .small [2, 3, 2, 11, 2, 29, 2, 3, 2] (.vru 3 []) (.split 2069 .small [2, 5, 2, 3, 2] (.typ 2069 (.fixBad 2069 1 (.bad 5 .small) (.jump 2146 (.upw [2, 19, 2, 7, 2, 3, 2, 1]))) (.vru 3 [])) (.split 2081 .small [2, 19, 2, 3, 2, 5, 2, 31, 2, 3, 2] (.typ 2081 (.fixBad 2081 1 (.bad 347 .small) (.jump 2133 (.upw [3, 2, 5, 2, 1]))) (.vru 3 [])) (.split 2083 .small [2] (.fixOk 2083 2 (.ok [(15901, .small)] 0) .up (.jump 2131 (.xscan 2131 5 [] .up))) (.split 2087 .small [2, 3, 2] (.vru 3 []) (.split 2089 .small [2] (.typ 2089 (.vr 3) (.fixOk 2089 2 (.ok [(111949, .small)] 0) .up (.jump 2125 (.upw [5, 2, 3, 2, 1])))) (.split 2099 .small [2, 3, 2, 7, 2, 5, 2, 3, 2] (.vru 3 []) (.upw [2, 11, 2, 3, 2, 5, 2, 7, 2, 3, 2, 1, 2, 1]))))))))))))))))))))))
+theorem ok0 : check 7 T0 st0 c0 = true := by decide +kernel
+
+end Opn.Cert.CertsK7.T94

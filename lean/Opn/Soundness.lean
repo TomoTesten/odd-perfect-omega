@@ -1,4 +1,9 @@
 import Opn.SoundFix
+import Opn.SoundExpb
+import Opn.SoundUpw
+import Opn.VruRule
+import Opn.ScanRule
+import Opn.XscanRule
 
 /-!
 # Soundness, part 5: LAST and the main theorem
@@ -242,6 +247,18 @@ theorem check_sound {k : ℕ} {T : List St} (hT : ∀ s ∈ T, ∀ N, ¬ Sat k s
     intro st h N hS
     simp only [check] at h
     exact hT st (List.contains_iff_mem.1 h) N hS
+  | expb p => intro st h N hS; exact expb_sound hS h
+  | upw ws => intro st h N hS; exact upw_sound hS h
+  | vr r => intro st h N hS; exact vr_sound hS h
+  | vru r ws => intro st h N hS; exact vru_sound hS h
+  | scan b exc c ih =>
+    intro st h N hS
+    simp only [check, Bool.and_eq_true] at h
+    exact ih _ h.2 N (scan_step hS h.1)
+  | xscan b E exc c ih =>
+    intro st h N hS
+    simp only [check, Bool.and_eq_true] at h
+    exact ih _ h.2 N (xscan_step hS h.1)
 
 theorem sat_root {k N : ℕ} (hodd : Odd N) (hperf : N.Perfect) (hk : N.primeFactors.card = k) :
     Sat k root N where

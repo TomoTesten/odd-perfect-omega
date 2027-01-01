@@ -1,0 +1,11 @@
+# Exact generator settings for the two k = 7 certificates (run from generator/).
+
+# CertsK7: 1,001,948 nodes, 155 tasks
+export CAPX=14 HARDX=40 EXPB=1 LADDER=50 LADDERX=40 UPMODE=primes SKIPFIX=10 V3=1 SCAN=100000 VRU=1 UNB=1 QUICKOVER=1 XSCAN=100000 LADDER2=10000
+nice -n 19 python3 certpipe.py 7 8 20000 pipe7 2
+IW=100 python3 certpipe2lean.py pipe7 CertsK7 800        # writes ../lean/Opn/CertsK7
+
+# CertsK7V: 455,471 nodes, 74 tasks (SKIPFIX off, VRPI on)
+export CAPX=14 HARDX=40 EXPB=1 LADDER=50 LADDERX=40 UPMODE=primes SKIPFIX= V3=1 SCAN=100000 VRU=1 UNB=1 QUICKOVER=1 XSCAN=100000 LADDER2=10000 VRPI=1
+nice -n 19 python3 certpipe.py 7 4 20000 pipe7v 2
+IW=100 python3 certpipe2lean.py pipe7v CertsK7V 800      # writes ../lean/Opn/CertsK7V

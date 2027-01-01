@@ -1,5 +1,5 @@
 import Opn.Semantics
-import Opn.Helpers
+import Opn.Codex.Helpers
 
 /-!
 # Soundness, part 1: products, counting, unlisted primes

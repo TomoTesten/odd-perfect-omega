@@ -1,0 +1,35 @@
+import Opn.Soundness
+import Opn.CertsK7.T118
+import Opn.CertsK7.A124
+import Opn.CertsK7.A125
+import Opn.CertsK7.A126
+import Opn.CertsK7.A127
+import Opn.CertsK7.A128
+
+namespace Opn.Cert.CertsK7.T118
+open Opn.Cert
+
+theorem un0 : ∀ N, ¬ Sat 7 st0 N := check_sound allUnsat_nil c0 st0 ok0
+theorem un1 : ∀ N, ¬ Sat 7 st1 N := check_sound allUnsat_nil c1 st1 ok1
+theorem un2 : ∀ N, ¬ Sat 7 st2 N := check_sound allUnsat_nil c2 st2 ok2
+theorem un3 : ∀ N, ¬ Sat 7 st3 N := check_sound (allUnsat_cons un2 allUnsat_nil) c3 st3 ok3
+theorem un4 : ∀ N, ¬ Sat 7 st4 N := check_sound allUnsat_nil c4 st4 ok4
+theorem un5 : ∀ N, ¬ Sat 7 st5 N := check_sound (allUnsat_cons Opn.Cert.CertsK7.T124.root_un (allUnsat_cons Opn.Cert.CertsK7.T125.root_un (allUnsat_cons Opn.Cert.CertsK7.T126.root_un allUnsat_nil))) c5 st5 ok5
+theorem un6 : ∀ N, ¬ Sat 7 st6 N := check_sound (allUnsat_cons un5 allUnsat_nil) c6 st6 ok6
+theorem un7 : ∀ N, ¬ Sat 7 st7 N := check_sound (allUnsat_cons un4 (allUnsat_cons un6 allUnsat_nil)) c7 st7 ok7
+theorem un8 : ∀ N, ¬ Sat 7 st8 N := check_sound (allUnsat_cons un3 (allUnsat_cons un7 (allUnsat_cons Opn.Cert.CertsK7.T127.root_un (allUnsat_cons Opn.Cert.CertsK7.T128.root_un allUnsat_nil)))) c8 st8 ok8
+theorem un9 : ∀ N, ¬ Sat 7 st9 N := check_sound (allUnsat_cons un8 allUnsat_nil) c9 st9 ok9
+theorem un10 : ∀ N, ¬ Sat 7 st10 N := check_sound (allUnsat_cons un9 allUnsat_nil) c10 st10 ok10
+theorem un11 : ∀ N, ¬ Sat 7 st11 N := check_sound (allUnsat_cons un10 allUnsat_nil) c11 st11 ok11
+theorem un12 : ∀ N, ¬ Sat 7 st12 N := check_sound (allUnsat_cons un11 allUnsat_nil) c12 st12 ok12
+theorem un13 : ∀ N, ¬ Sat 7 st13 N := check_sound (allUnsat_cons un12 allUnsat_nil) c13 st13 ok13
+theorem un14 : ∀ N, ¬ Sat 7 st14 N := check_sound (allUnsat_cons un13 allUnsat_nil) c14 st14 ok14
+theorem un15 : ∀ N, ¬ Sat 7 st15 N := check_sound (allUnsat_cons un14 allUnsat_nil) c15 st15 ok15
+theorem un16 : ∀ N, ¬ Sat 7 st16 N := check_sound (allUnsat_cons un1 (allUnsat_cons un15 allUnsat_nil)) c16 st16 ok16
+theorem un17 : ∀ N, ¬ Sat 7 st17 N := check_sound (allUnsat_cons un16 allUnsat_nil) c17 st17 ok17
+theorem un18 : ∀ N, ¬ Sat 7 st18 N := check_sound (allUnsat_cons un17 allUnsat_nil) c18 st18 ok18
+theorem un19 : ∀ N, ¬ Sat 7 st19 N := check_sound (allUnsat_cons un18 allUnsat_nil) c19 st19 ok19
+theorem un20 : ∀ N, ¬ Sat 7 st20 N := check_sound (allUnsat_cons un0 (allUnsat_cons un19 allUnsat_nil)) c20 st20 ok20
+theorem root_un : ∀ N, ¬ Sat 7 st20 N := un20
+
+end Opn.Cert.CertsK7.T118

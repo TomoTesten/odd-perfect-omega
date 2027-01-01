@@ -33,7 +33,7 @@ theorem powModAux_eq : ∀ (f b e m : ℕ), e < 2 ^ f → powModAux f b e m = b 
 
 theorem powMod_eq (b e m : ℕ) : powMod b e m = b ^ e % m := by
   unfold powMod
-  rw [powModAux_eq _ _ _ _ Nat.lt_log2_self, ← Nat.pow_mod]
+  rw [powModAux_eq _ _ _ _ Nat.lt_two_pow_self, ← Nat.pow_mod]
 
 theorem noSmallDiv_sound : ∀ (f n d : ℕ), noSmallDiv f n d = true →
     ∀ d', d ≤ d' → d' * d' ≤ n → ¬ d' ∣ n
@@ -78,10 +78,31 @@ theorem dvd_stripAll {f n r s : ℕ} (hr : r.Prime) (hs : s.Prime) (hsr : s ≠ 
   · exact h
 
 mutual
+theorem F1024_eq : F1024 = Nat.factorial 1024 := by decide +kernel
+
+/-- `1025 ≤ q < 2^20` with no prime factor `≤ 1024` is prime. -/
+theorem prime_of_gcd {q : ℕ} (h1 : 1025 ≤ q) (h2 : q < 2 ^ 20) (hg : Nat.gcd q F1024 = 1) :
+    q.Prime := by
+  by_contra hp
+  have hmf := Nat.minFac_sq_le_self (by omega) hp
+  have hmp : (q.minFac).Prime := Nat.minFac_prime (by omega)
+  have hlt : q.minFac ≤ 1024 := by
+    by_contra hgt
+    push Not at hgt
+    have : 1025 * 1025 ≤ q.minFac ^ 2 := by nlinarith
+    omega
+  have hd : q.minFac ∣ Nat.gcd q F1024 :=
+    Nat.dvd_gcd (Nat.minFac_dvd q) (F1024_eq ▸ Nat.dvd_factorial hmp.pos hlt)
+  rw [hg] at hd
+  exact hmp.one_lt.ne' (Nat.dvd_one.1 hd)
+
 theorem checkP_sound : ∀ (q : ℕ) (c : PCert), checkP q c = true → q.Prime
   | q, .small, h => by
     simp only [checkP, Bool.and_eq_true, decide_eq_true_eq] at h
-    exact prime_of_noSmallDiv h.1.1 h.2
+    obtain ⟨⟨h2, h20⟩, h⟩ := h
+    split_ifs at h with hlt
+    · exact prime_of_noSmallDiv h2 h
+    · exact prime_of_gcd (by omega) h20 (by simpa using h)
   | q, .pratt a fs, h => by
     simp only [checkP, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
     obtain ⟨⟨h2, hpow⟩, hfs⟩ := h
