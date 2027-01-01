@@ -22,11 +22,12 @@ repository is about the method: **one** soundness theorem for a uniform checker.
 |---|---|---|
 | Semantics `Sat k st N` (what a search state means) | `lean/Opn/Semantics.lean` | definitions: read these |
 | Certificate format and the checker `check k T st c` | `lean/Opn/Checker.lean` | covered by `check_sound` |
-| Soundness `check_sound` | `lean/Opn/Sound*.lean`, `VrRule`, `VruRule`, `ScanRule`, `XscanRule`, `Lte`, `Valuation` | proved |
+| Soundness `check_sound` | `lean/Opn/Sound*.lean`, `VrRule`, `VruRule`, `ScanRule`, `XscanRule`, `Lte`, `Valuation`, `Nonfer`, `NonferRule`, `TwoWit`, `WinRule` | proved |
 | Certificates k = 0..6 (k = 6: 7,662 nodes) | `lean/Opn/CertsV/K*/` | evaluated by the kernel |
 | Certificate k = 7 (1,001,948 nodes in 155 tasks) | `lean/Opn/CertsK7/T*.lean`, `A*.lean` | evaluated by the kernel |
 | Certificate k = 7, smaller (455,471 nodes in 74 tasks; extended VR, SKIPFIX off) | `lean/Opn/CertsK7V/` | evaluated by the kernel |
-| Final theorems | `lean/Opn/OmegaV.lean` (ω ≥ 7), `lean/Opn/OmegaEight.lean` and `lean/Opn/OmegaEightV.lean` (ω ≥ 8, two certificates) | |
+| Certificate k = 7, smallest (62,334 nodes in 45 tasks; VRN, levels, WIN) | `lean/Opn/CertsK7X/` | evaluated by the kernel |
+| Final theorems | `lean/Opn/OmegaV.lean` (ω ≥ 7), `lean/Opn/OmegaEight.lean`, `lean/Opn/OmegaEightV.lean` and `lean/Opn/OmegaEightX.lean` (ω ≥ 8, three certificates) | |
 | Generator, Python mirror checker, Lean emitters | `generator/` | untrusted |
 
 The rules of the checker:
@@ -40,6 +41,9 @@ The rules of the checker:
 | EXPB | p^a ≤ 2·C_p·(a+1) by lifting the exponent, once the prime set is known | classical argument, kernel-checked form new |
 | SCAN | closes every candidate in [q0, b] for two unknown primes by cross-multiplication | interval closure is also in adamrsophie (`ival_sound`); our test is different |
 | XSCAN | one unknown prime: EXPB bounds its exponent and every small exponent leaves an unlisted factor of σ(q^a); no primality certificates | new |
+| VRN | p-adic count for a non-Fermat listed prime r: the kernel tests x^H ≡ 1 (mod r), H the odd part of r − 1 (doubled unless the exponent is even); a forced class mod r^n gives a large unlisted prime for UPW | Nielsen 2007, Prop. 14 (non-Fermat half); formalized here |
+| levels, two witnesses | level i of v_r(σ(x^E)) needs a prime ≡ 1 (mod r^(i+1)); for x ≢ 1 (mod r) each level gives two such primes | new, elementary (no Zsigmondy) |
+| WIN | every candidate q in [q0, b] for the smallest unknown prime closes at once (LOW, UP, VR or VRU, witnesses computed in the kernel), for both possible types | new |
 | HOLE | the state is closed by another task's theorem | engineering |
 
 Generator heuristics: exponent ladders (LADDER, LADDER2), unbounded windows (UNB), SKIPFIX and CAP.
@@ -56,7 +60,8 @@ lake exe cache get                                   # Mathlib build cache
 lake build Opn                                       # checker + soundness
 lake build Opn.OmegaV                                # ω ≥ 7 (K0..K6), under a minute
 LEAN_NUM_THREADS=2 lake build Opn.OmegaEight         # ω ≥ 8 (K7, 1,001,948 nodes)
-LEAN_NUM_THREADS=2 lake build Opn.OmegaEightV        # ω ≥ 8 (K7V, 455,471 nodes; ~38 min)
+LEAN_NUM_THREADS=2 lake build Opn.OmegaEightV        # ω ≥ 8 (K7V, 455,471 nodes; ~47 min)
+LEAN_NUM_THREADS=2 lake build Opn.OmegaEightX        # ω ≥ 8 (K7X, 62,334 nodes; ~10 min)
 ```
 
 Measured on a 12-core desktop with 31 GB RAM: a clean build of everything up to `Opn.OmegaEight` took 1 h 42 min wall time with two Lean
@@ -78,7 +83,8 @@ IW=100 python3 certpipe2lean.py pipe7 CertsK7 800   # 310 Lean files (~2 min)
 
 The smaller certificate `CertsK7V` (455,471 nodes, 74 tasks) uses the same settings with
 `SKIPFIX=` (off) and `VRPI=1` (open special prime in VR), written with
-`IW=100 python3 certpipe2lean.py pipe7v CertsK7V 800`. `settings_k7.txt` lists both commands.
+`IW=100 python3 certpipe2lean.py pipe7v CertsK7V 800`. The smallest certificate `CertsK7X` (62,334 nodes, 45 tasks, ~2 min with 2 workers) needs the
+current generator and the settings of `settings_k7.txt`, which lists all three commands.
 
 `certpipe.py K WORKERS BUDGET OUT MEM_GB` cuts the search into tasks of at most BUDGET nodes. A
 subtree beyond the budget becomes a `.hole` leaf and a new task. `certpipe2lean.py` cuts chunks by
@@ -95,7 +101,11 @@ LB(7) = 610,948,396, LB(8) > 2.1·10^16. Our k = 7 certificate has 1,001,948 nod
 SCAN/XSCAN candidate as a node gives 6,690,860, still more than 90 times below LB(7).
 
 For k = 8 (ω ≥ 9) a 4-hour run of the generator (smaller-certificate settings, 8 cores) reached
-3.47·10^8 nodes and was far from finished, so ω ≥ 9 needs new rules.
+3.47·10^8 nodes and was far from finished. With the newer rules a count reached 1.5·10^8 nodes in
+about 15 hours, and its frontier was still growing. 92% of the frontier is the Fermat configuration
+3, 5, 17, 257 with a fifth prime just above 65537. The number of choices for the sixth prime there is
+estimated at about 4·10^8. Closing it needs a second large unknown prime (Nielsen 2007, Props. 10
+and 21), and that argument relies on Wieferich-prime searches (paper, Discussion).
 
 ## Related work
 

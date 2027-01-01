@@ -59,6 +59,8 @@ def children(t):
         return [t[3]]
     if tag == "XSCAN":
         return [t[4]]
+    if tag == "WIN":
+        return [t[3]]
     return []
 
 
@@ -106,6 +108,12 @@ def main():
             return f"(.vr {t[1]})"
         if tag == "VRU":
             return "(.vru " + str(t[1]) + " [" + ", ".join(str(w) for w in t[2]) + "])"
+        if tag == "VRN":
+            return (f"(.vrn {t[1]} {t[2]} {t[3]} [" + ", ".join(str(z) for z in t[4]) + "] ["
+                    + ", ".join(str(w) for w in t[5]) + "])")
+        if tag == "WIN":
+            ex = ", ".join(f"({p}, {w})" for p, w in t[2])
+            return f"(.win {t[1]} [{ex}] {render(t[3], False, kids)})"
         if tag == "XSCAN":
             ex = ", ".join(f"({p}, {w})" for p, w in t[3])
             return f"(.xscan {t[1]} {t[2]} [{ex}] {render(t[4], False, kids)})"

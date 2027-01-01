@@ -276,6 +276,9 @@ def check(k, st, t, T=(), on_node=None):
     if tag == "XSCAN":
         b, E, exc, child = t[1], t[2], t[3], t[4]
         return x_state(k, st, b, E, exc) and check(k, (K, A, b + 1), child, T, on_node)
+    if tag == "WIN":
+        b, exc, child = t[1], t[2], t[3]
+        return win_state(k, st, b, exc) and check(k, (K, A, b + 1), child, T, on_node)
     if tag == "SCAN":
         b, exc, child = t[1], t[2], t[3]
         return scan_state(k, st, b, exc) and check(k, (K, A, b + 1), child, T, on_node)
@@ -283,6 +286,8 @@ def check(k, st, t, T=(), on_node=None):
         return vru_ok(k, st, t[1], t[2])
     if tag == "EXPB":
         return expb_ok(k, st, t[1])
+    if tag == "VRN":
+        return nf_ok(k, st, t[1], t[2], t[3], t[4], t[5])
     if tag == "UPW":
         if not (len(K) + len(A) <= k and 2 <= q0):
             return False
@@ -351,14 +356,32 @@ def v_up(r, n):
     return c if n % r ** (c + 1) != 0 else None
 
 
-def vr_term(r, m, x):
+LEV_T = 6   # Opn.Cert.levT
+
+
+def lev_cnt(K, xp, M):
+    """mirror of Opn.Cert.levCnt"""
+    return sum(1 for y in K if y[0] != xp and y[0] % M == 1)
+
+
+def lev_b(K, xp, r, u, T=LEV_T):
+    """mirror of Opn.Cert.levB"""
+    return min(t + lev_cnt(K, xp, r ** (t + 1)) + u for t in range(T + 1))
+
+
+def lev_b2(K, xp, r, u, T=LEV_T):
+    """mirror of Opn.Cert.levB2"""
+    return min(t + (lev_cnt(K, xp, r ** (t + 1)) + u) // 2 for t in range(T + 1))
+
+
+def vr_term(r, m, K, u, x):
     p, fixd, e, t = x
     if p == r:
         return 0
     if fixd:
         return v_up(r, sig(p, e))
     if p % r == 1:
-        return nat_sub(m, 1)
+        return lev_b(K, p, r, u)
     if t == 1 and p % r == r - 1:
         c = v_up(r, p + 1)
         return None if c is None else c + m
@@ -487,7 +510,7 @@ def vru_t(k, st, r):
     m = sum(1 for x in K if x[0] % r == 1) + nat_sub(k, len(K))
     B = 0
     for x in K:
-        tm = vr_term(r, m, x)
+        tm = vr_term(r, m, K, nat_sub(k, len(K)), x)
         if tm is None:
             return 0
         B += tm
@@ -516,13 +539,155 @@ def vr_ok(k, st, r):
     if not (is_fermat(r) and special_used(K)):
         return False
     m = sum(1 for x in K if x[0] % r == 1) + nat_sub(k, len(K))
+    u = nat_sub(k, len(K))
     B = 0
     for x in K:
-        tm = vr_term(r, m, x)
+        tm = vr_term(r, m, K, u, x)
         if tm is None:
             return False
         B += tm
-    return B + nat_sub(k, len(K)) * nat_sub(m, 1) < emin_eff(special_used(K), y)
+    return B + u * lev_b(K, 0, r, nat_sub(u, 1)) < emin_eff(special_used(K), y)
+
+def nf_h(r, ev):
+    """mirror of Opn.Cert.nfH"""
+    o = odd_part(r - 1)
+    return o if ev else 2 * o
+
+
+def v_pow_loop(x, d, r):
+    """mirror of Opn.Cert.vPowLoop x d r 256 0"""
+    c = 0
+    for _ in range(256):
+        if pow_mod(x, d, r ** (c + 1)) != 1:
+            return c
+        c += 1
+    return None
+
+
+def nf_term(r, m, su, K, u, x):
+    """mirror of Opn.Cert.nfTerm"""
+    p, fixd, e, t = x
+    if p == r:
+        return 0
+    if fixd:
+        return v_up(r, sig(p, e))
+    if p % r == 1:
+        return lev_b(K, p, r, u)
+    H = nf_h(r, t != 1 and (t == 2 or p % 4 == 3 or su))
+    if pow_mod(p, H, r) != 1:
+        return 0
+    c = v_pow_loop(p, H, r)
+    return None if c is None else c + lev_b2(K, p, r, u)
+
+
+def rep4(z, M):
+    """mirror of Opn.Cert.rep4"""
+    if z % 4 == 1:
+        return z
+    if (z + M) % 4 == 1:
+        return z + M
+    if (z + 2 * M) % 4 == 1:
+        return z + 2 * M
+    return z + 3 * M
+
+
+def nf_rep(r, z, M):
+    """mirror of Opn.Cert.nfRep"""
+    if pow_mod(z, odd_part(r - 1), r) == 1:
+        return z if z % 2 == 1 else z + M
+    return rep4(z, M)
+
+
+def nf_rep_s(r, z, M):
+    """mirror of Opn.Cert.nfRepS"""
+    if pow_mod(z, odd_part(r - 1), r) == 1:
+        return (z if z % 2 == 1 else z + M), 2 * M
+    return rep4(z, M), 4 * M
+
+
+SMALL_PR = 1
+for _p in range(3, 128):
+    if all(_p % _d for _d in range(2, _p)):
+        SMALL_PR *= _p
+
+
+def small_div(a):
+    """mirror of Opn.Cert.smallDiv: 1 < gcd(a, smallPR) < a"""
+    from math import gcd
+    g = gcd(a, SMALL_PR)
+    return 1 < g < a
+
+
+def rad_adv(K, step, f, a):
+    """mirror of Opn.Cert.radAdv"""
+    for _ in range(f):
+        if find_entry(K, a) is not None or small_div(a):
+            a += step
+        else:
+            return a
+    return a
+
+
+def rad_start(q0, rep, step):
+    """mirror of Opn.Cert.radStart"""
+    if q0 <= rep:
+        return rep
+    return rep + (q0 - rep + step - 1) // step * step
+
+
+def nf_p(K, q0, r, z, M):
+    """mirror of Opn.Cert.nfP"""
+    rep, step = nf_rep_s(r, z, M)
+    return rad_adv(K, step, 6, rad_start(q0, rep, step))
+
+
+def nf_cov(r, su, ls):
+    """mirror of Opn.Cert.nfCov r su (r - 2) 2 ls"""
+    i = 0
+    for a in range(2, r):
+        if nf_incl(r, su, a):
+            if i >= len(ls) or ls[i] % r != a:
+                return False
+            i += 1
+    return True
+
+
+def nf_incl(r, su, a):
+    return pow_mod(a, nf_h(r, su), r) == 1
+
+
+def nf_ok(k, st, r, n, P, ls, ws):
+    """mirror of Opn.Cert.nfOk"""
+    K, A, q0 = st
+    y = find_entry(K, r)
+    if y is None:
+        return False
+    u = nat_sub(k, len(K))
+    if not (3 <= r and 1 <= n and 1 <= u and 2 <= P):
+        return False
+    su = special_used(K)
+    m = sum(1 for x in K if x[0] % r == 1) + u
+    B = 0
+    for x in K:
+        tm = nf_term(r, m, su, K, u, x)
+        if tm is None:
+            return False
+        B += tm
+    if not (B + u * max(nat_sub(n, 1) + lev_b2(K, 0, r, nat_sub(u, 1)), lev_b(K, 0, r, nat_sub(u, 1)))
+            < emin_eff(su, y)):
+        return False
+    if not nf_cov(r, su, ls):
+        return False
+    M = r ** n
+    for z in ls:
+        if not (z < M and 2 <= z % r and pow_mod(z, nf_h(r, su), M) == 1 and P <= nf_p(K, q0, r, z, M)):
+            return False
+    w = up_scan(K, q0, ws, nat_sub(u, 1))
+    if w is None:
+        return False
+    f = up_b(K, q0, 0)
+    return f[0] * w[0] * P < 2 * (f[1] * w[1] * nat_sub(P, 1))
+
 
 def expb_ok(k, st, p):
     """mirror of Checker.expbOk"""
@@ -547,3 +712,82 @@ if __name__ == "__main__":
     cnt = [0]
     ok = check(k, ROOT, d["tree"], on_node=lambda s, t: cnt.__setitem__(0, cnt[0] + 1))
     print(f"k={k}: reference check {'PASSED' if ok else 'FAILED'} ({cnt[0]} nodes)")
+
+
+# ---------------------------------------------------------------- WIN (mirror of Opn.Cert.winState)
+WIN_RS = (3, 5, 17, 257)
+
+
+def close_at(k, st):
+    """mirror of Opn.Cert.closeAt"""
+    K, A, q0 = st
+    if check(k, st, ["LOW"]) or check(k, st, ["UP"]):
+        return True
+    if any(vr_ok(k, st, r) for r in WIN_RS):
+        return True
+    ws = auto_ws(K, 64, q0, nat_sub(nat_sub(k, len(K)), 1))
+    return any(vru_ok(k, st, r, ws) for r in WIN_RS)
+
+
+def auto_ws(K, f, n, c):
+    """mirror of Opn.Cert.autoWs"""
+    from math import gcd
+    out = []
+    while f > 0 and c > 0:
+        f -= 1
+        if listed(K, n):
+            out.append(0)
+        elif n % 2 == 0 and 2 < n:
+            out.append(2)
+        else:
+            g = gcd(n, SMALL_PR)
+            if 1 < g < n:
+                out.append(g)
+            else:
+                out.append(1); c -= 1
+        n += 1
+    return out
+
+
+def jump_j(a, b):
+    return nat_sub(a, 1) // nat_sub(2 * b, a) + 1 if nat_sub(2 * b, a) else 1
+
+
+def leaf_q(k, st):
+    """mirror of Opn.Cert.leafQ"""
+    if close_at(k, st):
+        return True
+    K, A, q0 = st
+    a, b = low_b(K)
+    if not a < 2 * b:
+        return False
+    J = jump_j(a, b)
+    return q0 < J and (J - 1) * (2 * b - a) < a and close_at(k, (K, A, J))
+
+
+def q_close(k, K, q):
+    """mirror of Opn.Cert.qClose"""
+    if q % 4 == 1 and not special_used(K):
+        if not leaf_q(k, (K + ((q, False, 1, 1),), (), q + 1)):
+            return False
+    return leaf_q(k, (K + ((q, False, 1, 2),), (), q + 1))
+
+
+def win_state(k, st, b, exc):
+    """mirror of Opn.Cert.winState (wChk with exceptions (p, w), w a proper divisor of p)"""
+    K, A, q0 = st
+    if A or not 5 < q0:
+        return False
+    ex = {}
+    lo = q0
+    for p, w in exc:
+        if not (lo <= p and 1 < w < p and p % w == 0):
+            return False
+        ex[p] = w
+        lo = p + 1
+    for n in range(q0, b + 1):
+        if n in ex:
+            continue
+        if not (scan_skip(K, n) or q_close(k, K, n)):
+            return False
+    return True

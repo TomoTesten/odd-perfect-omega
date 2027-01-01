@@ -148,11 +148,18 @@ inductive Cert where
   | vr (r : Nat)
   /-- VRU: the special prime is unlisted and `≡ -1 (mod r^t)`, so it is large (`Opn/VruRule.lean`). -/
   | vru (r : Nat) (ws : List Nat)
+  /-- VRN: valuation count for a listed prime `r ≥ 3` forces an unlisted prime `≥ P`
+  (lifts `ls`, scan witnesses `ws`), `Opn/NonferRule.lean`. -/
+  | vrn (r n P : Nat) (ls ws : List Nat)
   /-- SCAN: no unlisted prime in `[q0, b]` (two unknown primes), child `q0 := b + 1`. -/
   | scan (b : Nat) (exc : List ScanExc) (c : Cert)
   /-- XSCAN: one unlisted prime left; no prime in `[q0, b]` passes EXPB as that prime
   (exceptions: `(p, w)`, `w` a proper divisor of `p`), child `q0 := b + 1`. -/
   | xscan (b E : Nat) (exc : List (Nat × Nat)) (c : Cert)
+  /-- WIN: every unlisted `q ∈ [q0, b]`, as the smallest unknown prime, closes at once (`qClose`:
+  LOW, UP, VR or VRU, directly or after the jump, for both types); exceptions `(p, w)` with `w` a
+  proper divisor of `p`. Child `q0 := b + 1`. `Opn/WinRule.lean`. -/
+  | win (b : Nat) (exc : List (Nat × Nat)) (c : Cert)
 
 /-- replace the entry for `p` -/
 def setEntry (K : List Entry) (x : Entry) : List Entry :=
@@ -290,19 +297,37 @@ def vCount : Nat → Nat → Nat → Nat
 def vUp (r n : Nat) : Option Nat :=
   if n % r ^ (vCount 256 r n + 1) != 0 then some (vCount 256 r n) else none
 
-def vrTerm (r m : Nat) (x : Entry) : Option Nat :=
+/-- number of listed primes `≠ xp` that are `≡ 1 (mod M)`. -/
+def levCnt (K : List Entry) (xp M : Nat) : Nat := (K.filter fun y => y.p != xp && y.p % M == 1).length
+
+/-- level bound: `min_{t ≤ T} (t + #{listed q ≠ xp, q ≡ 1 mod r^(t+1)} + u)`.  Levels `≥ t` of
+`v_r(σ(x^E))` need distinct primes `q ≡ 1 (mod r^(t+1))`, `q ≠ x` (`Opn.Val.v_sigma_le_card_lev`). -/
+def levB (K : List Entry) (xp r u : Nat) : Nat → Nat
+  | 0 => levCnt K xp (r ^ 1) + u
+  | T + 1 => min (levB K xp r u T) (T + 1 + levCnt K xp (r ^ (T + 2)) + u)
+
+/-- two-witness level bound for a base `x ≢ 1 (mod r)`: `min_{t ≤ T} (t + (#{…} + u) / 2)`
+(`Opn.Val.v_sigma_ord_le_lev2`). -/
+def levB2 (K : List Entry) (xp r u : Nat) : Nat → Nat
+  | 0 => (levCnt K xp (r ^ 1) + u) / 2
+  | T + 1 => min (levB2 K xp r u T) (T + 1 + (levCnt K xp (r ^ (T + 2)) + u) / 2)
+
+/-- depth of the level bound. -/
+@[irreducible] def levT : Nat := 6
+
+def vrTerm (r m : Nat) (K : List Entry) (u : Nat) (x : Entry) : Option Nat :=
   if x.p == r then some 0
   else if x.fixd then vUp r (sig x.p x.e)
-  else if x.p % r == 1 then some (m - 1)
+  else if x.p % r == 1 then some (levB K x.p r u levT)
   else if x.t == 1 && x.p % r == r - 1 then
     (match vUp r (x.p + 1) with
      | some c => some (c + m)
      | none => none)
   else some 0
 
-def vrSum (r m : Nat) : List Entry → Option Nat
+def vrSum (r m : Nat) (K : List Entry) (u : Nat) : List Entry → Option Nat
   | [] => some 0
-  | x :: L => match vrTerm r m x, vrSum r m L with
+  | x :: L => match vrTerm r m K u x, vrSum r m K u L with
     | some a, some b => some (a + b)
     | _, _ => none
 
@@ -318,9 +343,9 @@ def vrOk (k : Nat) (st : St) (r : Nat) : Bool :=
   | none => false
   | some y =>
     (isFermat r && specialUsed st.K) &&
-    (match vrSum r (vrM k st r) st.K with
+    (match vrSum r (vrM k st r) st.K (k - st.K.length) st.K with
      | none => false
-     | some B => decide (B + (k - st.K.length) * (vrM k st r - 1) <
+     | some B => decide (B + (k - st.K.length) * levB st.K 0 r (k - st.K.length - 1) levT <
         eminEff (specialUsed st.K) y))
 
 /-- the forced valuation `v_r(π + 1)` (`0` when the rule gives nothing). -/
@@ -329,7 +354,7 @@ def vruT (k : Nat) (st : St) (r : Nat) : Nat :=
   | none => 0
   | some y =>
     if isFermat r then
-      match vrSum r (vrM k st r) st.K with
+      match vrSum r (vrM k st r) st.K (k - st.K.length) st.K with
       | none => 0
       | some B => eminEff (specialUsed st.K) y - (B + (k - st.K.length) * (vrM k st r - 1) + 1)
     else 0
@@ -341,6 +366,101 @@ def vruOk (k : Nat) (st : St) (r : Nat) (ws : List Nat) : Bool :=
   | some w =>
     (upB st.K st.q0 0).1 * w.1 * (2 * r ^ vruT k st r - 1) <
       2 * ((upB st.K st.q0 0).2 * w.2 * (2 * r ^ vruT k st r - 1 - 1))
+
+/-! ## VRN: valuation count for a non-Fermat prime (soundness in `Opn/NonferRule.lean`) -/
+
+/-- the exponent `H` of the VRN test: the odd part of `r - 1`, doubled unless the exponent is
+known to be even. Every possible order of a contributing base divides `H`. -/
+def nfH (r : Nat) (ev : Bool) : Nat := if ev then oddPart (r - 1) else 2 * oddPart (r - 1)
+
+/-- least `c ≥ c0` with `x^d ≢ 1 (mod r^(c+1))` (fuel `f`). -/
+def vPowLoop (x d r : Nat) : Nat → Nat → Option Nat
+  | 0, _ => none
+  | f + 1, c => if powMod x d (r ^ (c + 1)) != 1 then some c else vPowLoop x d r f (c + 1)
+
+/-- term bound for a listed entry (VRN). -/
+def nfTerm (r m : Nat) (su : Bool) (K : List Entry) (u : Nat) (x : Entry) : Option Nat :=
+  if x.p == r then some 0
+  else if x.fixd then vUp r (sig x.p x.e)
+  else if x.p % r == 1 then some (levB K x.p r u levT)
+  else if powMod x.p (nfH r (x.t != 1 && (x.t == 2 || x.p % 4 == 3 || su))) r != 1 then some 0
+  else match vPowLoop x.p (nfH r (x.t != 1 && (x.t == 2 || x.p % 4 == 3 || su))) r 256 0 with
+    | some c => some (c + levB2 K x.p r u levT)
+    | none => none
+
+def nfSum (r m : Nat) (su : Bool) (K : List Entry) (u : Nat) : List Entry → Option Nat
+  | [] => some 0
+  | x :: L => match nfTerm r m su K u x, nfSum r m su K u L with
+    | some a, some b => some (a + b)
+    | _, _ => none
+
+/-- residue classes `a` whose unlisted primes can contribute: `a^H ≡ 1 (mod r)`. -/
+def nfIncl (r : Nat) (su : Bool) (a : Nat) : Bool := powMod a (nfH r su) r == 1
+
+/-- least `z + j M` (`j < 4`) that is `≡ 1 (mod 4)` (for odd `M`). -/
+def rep4 (z M : Nat) : Nat :=
+  if z % 4 = 1 then z else if (z + M) % 4 = 1 then z + M
+  else if (z + 2 * M) % 4 = 1 then z + 2 * M else z + 3 * M
+
+/-- least value the unlisted prime `x ≡ z (mod M)` can take: odd, and `≡ 1 (mod 4)` when the class
+has even order mod `r` (then `x` carries the odd exponent). -/
+def nfRep (r z M : Nat) : Nat :=
+  if powMod z (oddPart (r - 1)) r = 1 then (if z % 2 = 1 then z else z + M) else rep4 z M
+
+/-- representative and step of the class of the unlisted prime: `(oddRep, 2M)` for odd-order
+classes, `(rep4, 4M)` for even-order classes (then `x ≡ 1 mod 4`). -/
+def nfRepS (r z M : Nat) : Nat × Nat :=
+  if powMod z (oddPart (r - 1)) r = 1 then ((if z % 2 = 1 then z else z + M), 2 * M)
+  else (rep4 z M, 4 * M)
+
+/-- product of the odd primes below 128. -/
+def smallPR : Nat := 2007238469666518094547220599513022568322942623865
+
+/-- `a` has a proper divisor `1 < gcd a smallPR < a` (so `a` is not prime): one kernel gcd. -/
+def smallDiv (a : Nat) : Bool := 1 < Nat.gcd a smallPR && Nat.gcd a smallPR < a
+
+/-- skip candidates that are listed or have a small divisor (fuel `f`). -/
+def radAdv (K : List Entry) (step : Nat) : Nat → Nat → Nat
+  | 0, a => a
+  | f + 1, a => if (findEntry K a).isSome || smallDiv a then radAdv K step f (a + step) else a
+
+/-- least element `≥ q0` of the progression `rep + step ℕ` (`rep` itself if `q0 ≤ rep`). -/
+def radStart (q0 rep step : Nat) : Nat :=
+  if q0 ≤ rep then rep else rep + (q0 - rep + step - 1) / step * step
+
+/-- the VRN lower bound for the unlisted prime in the class lifted by `z` (modulus `M`). -/
+def nfP (K : List Entry) (q0 r z M : Nat) : Nat :=
+  match nfRepS r z M with
+  | (rep, stp) => radAdv K stp 6 (radStart q0 rep stp)
+
+/-- linear coverage walk: `ls` lists, in order of residue, one class for each included residue
+`a` in `[a0, a0 + f)`. -/
+def nfCov (r : Nat) (su : Bool) : Nat → Nat → List Nat → Bool
+  | 0, _, _ => true
+  | f + 1, a, ls =>
+    if nfIncl r su a then
+      match ls with
+      | [] => false
+      | z :: t => z % r == a && nfCov r su f (a + 1) t
+    else nfCov r su f (a + 1) ls
+
+def nfOk (k : Nat) (st : St) (r n P : Nat) (ls ws : List Nat) : Bool :=
+  match findEntry st.K r with
+  | none => false
+  | some y =>
+    3 ≤ r && 1 ≤ n && 1 ≤ k - st.K.length && 2 ≤ P &&
+    (match nfSum r (vrM k st r) (specialUsed st.K) st.K (k - st.K.length) st.K with
+     | none => false
+     | some B => decide (B + (k - st.K.length) * max (n - 1 + levB2 st.K 0 r (k - st.K.length - 1) levT)
+        (levB st.K 0 r (k - st.K.length - 1) levT) <
+        eminEff (specialUsed st.K) y)) &&
+    nfCov r (specialUsed st.K) (r - 2) 2 ls &&
+    ls.all (fun z => z < r ^ n && 2 ≤ z % r && powMod z (nfH r (specialUsed st.K)) (r ^ n) == 1 &&
+      P ≤ nfP st.K st.q0 r z (r ^ n)) &&
+    match upScan st.K st.q0 ws (k - st.K.length - 1) with
+    | none => false
+    | some w => (upB st.K st.q0 0).1 * w.1 * P < 2 * ((upB st.K st.q0 0).2 * w.2 * (P - 1))
+
 
 /-- increase `J` while `A (J²+J+1) ≤ 2 B J²` fails (at most `f` steps). -/
 def scanJ (A B : Nat) : Nat → Nat → Nat
@@ -428,6 +548,78 @@ def xChk (K : List Entry) (su : Bool) (E b : Nat) : Nat → List (Nat × Nat) �
 def xscanState (k : Nat) (st : St) (b E : Nat) (exc : List (Nat × Nat)) : Bool :=
   st.K.length + 1 == k && 5 < st.q0 && xChk st.K (specialUsed st.K) E b st.q0 exc
 
+/-! ## WIN: window of single-prime closures (soundness in `Opn/WinRule.lean`) -/
+
+def onesL : Nat → List Nat
+  | 0 => []
+  | n + 1 => 1 :: onesL n
+
+/-- same as `check k T st .low` -/
+def lowOk (k : Nat) (st : St) : Bool :=
+  let L := lowB st.K
+  st.K.length + st.A.length ≤ k &&
+  (2 * L.2 < L.1 ||
+    (L.1 == 2 * L.2 && (st.K.length + st.A.length < k || !st.A.isEmpty)))
+
+/-- same as `check k T st .up` -/
+def upOk (k : Nat) (st : St) : Bool :=
+  let U := upB st.K st.q0 (k - st.K.length)
+  st.K.length + st.A.length ≤ k && 2 ≤ st.q0 && U.1 < 2 * U.2
+
+def winRs : List Nat := [3, 5, 17, 257]
+
+/-- witnesses for `upScan` computed in the kernel (fuel `f`, `c` candidates still needed):
+`0` listed, `2` even, `gcd n smallPR` a proper divisor, else `1` (a candidate). `upScan` checks
+them, so any choice is sound. -/
+def autoWs (K : List Entry) : Nat → Nat → Nat → List Nat
+  | 0, _, _ => []
+  | _ + 1, _, 0 => []
+  | f + 1, n, c + 1 =>
+    if listed K n then 0 :: autoWs K f (n + 1) (c + 1)
+    else if n % 2 == 0 && 2 < n then 2 :: autoWs K f (n + 1) (c + 1)
+    else if 1 < Nat.gcd n smallPR && Nat.gcd n smallPR < n then
+      Nat.gcd n smallPR :: autoWs K f (n + 1) (c + 1)
+    else 1 :: autoWs K f (n + 1) c
+
+/-- the state closes at once: LOW, UP, VR or VRU (witnesses from `autoWs`). -/
+def closeAt (k : Nat) (st : St) : Bool :=
+  lowOk k st || upOk k st || winRs.any (fun r => vrOk k st r) ||
+    winRs.any (fun r => vruOk k st r (autoWs st.K 64 st.q0 (k - st.K.length - 1)))
+
+/-- the largest admissible JUMP target: `J - 1 = ⌊(a - 1) / (2b - a)⌋`. -/
+def jumpJ (a b : Nat) : Nat := (a - 1) / (2 * b - a) + 1
+
+/-- closes directly, or after the JUMP to `jumpJ`. -/
+def leafQ (k : Nat) (st : St) : Bool :=
+  closeAt k st ||
+    match lowB st.K with
+    | (a, b) => a < 2 * b && st.q0 < jumpJ a b && (jumpJ a b - 1) * (2 * b - a) < a &&
+        closeAt k ⟨st.K, st.A, jumpJ a b⟩
+
+/-- `q` cannot be the smallest unknown prime (type 1 only when `q ≡ 1 mod 4`, no special yet). -/
+def qClose (k : Nat) (K : List Entry) (q : Nat) : Bool :=
+  (!(q % 4 == 1 && !specialUsed K) || leafQ k ⟨K ++ [⟨q, false, 1, 1⟩], [], q + 1⟩) &&
+    leafQ k ⟨K ++ [⟨q, false, 1, 2⟩], [], q + 1⟩
+
+def wLin (k : Nat) (K : List Entry) : Nat → Nat → Bool
+  | 0, _ => true
+  | len + 1, n => (scanSkip K n || qClose k K n) && wLin k K len (n + 1)
+
+def wBlk (k : Nat) (K : List Entry) : Nat → Nat → Nat → Bool
+  | 0, lo, len => wLin k K len lo
+  | d + 1, lo, len =>
+    if len ≤ 64 then wLin k K len lo
+    else wBlk k K d lo (len / 2) && wBlk k K d (lo + len / 2) (len - len / 2)
+
+def wChk (k : Nat) (K : List Entry) (b : Nat) : Nat → List (Nat × Nat) → Bool
+  | lo, [] => wBlk k K 64 lo (b + 1 - lo)
+  | lo, pw :: es =>
+    (lo ≤ pw.1 && wBlk k K 64 lo (pw.1 - lo) && 1 < pw.2 && pw.2 < pw.1 &&
+      pw.1 % pw.2 == 0) && wChk k K b (pw.1 + 1) es
+
+def winState (k : Nat) (st : St) (b : Nat) (exc : List (Nat × Nat)) : Bool :=
+  st.A.isEmpty && 5 < st.q0 && wChk k st.K b st.q0 exc
+
 /-- The checker. -/
 def check (k : Nat) (T : List St) : St → Cert → Bool
   | st, .low =>
@@ -488,8 +680,10 @@ def check (k : Nat) (T : List St) : St → Cert → Bool
   | st, .expb p => expbOk k st p
   | st, .vr r => vrOk k st r
   | st, .vru r ws => vruOk k st r ws
+  | st, .vrn r n P ls ws => nfOk k st r n P ls ws
   | st, .scan b exc c => scanState k st b exc && check k T ⟨st.K, st.A, b + 1⟩ c
   | st, .xscan b E exc c => xscanState k st b E exc && check k T ⟨st.K, st.A, b + 1⟩ c
+  | st, .win b exc c => winState k st b exc && check k T ⟨st.K, st.A, b + 1⟩ c
   | st, .upw ws =>
     st.K.length + st.A.length ≤ k && 2 ≤ st.q0 &&
     match upScan st.K st.q0 ws (k - st.K.length) with

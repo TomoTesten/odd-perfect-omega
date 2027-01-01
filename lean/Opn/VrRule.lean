@@ -65,6 +65,117 @@ theorem card_mod_one_le (r : ℕ) :
   unfold vrM
   omega
 
+/-- a prime `q ≡ 1 (mod r)` dividing `σ(x^E)`, `x ∣ N`, divides `N`. -/
+theorem sigma_prime_mem {r x q : ℕ} (hx : x ∈ N.primeFactors) (hq : q.Prime)
+    (hqd : q ∣ σ 1 (x ^ N.factorization x)) (hqm : q % r = 1) (hr3 : 3 ≤ r) :
+    q ∈ N.primeFactors := by
+  have hxP := Nat.prime_of_mem_primeFactors hx
+  have hN0 : N ≠ 0 := hS.perf.2.ne'
+  have hσN : σ 1 N = 2 * N := by
+    rw [sigma_one_apply]; exact (Nat.perfect_iff_sum_divisors_eq_two_mul hS.perf.2).1 hS.perf
+  have hdv : σ 1 (x ^ N.factorization x) ∣ 2 * N := hσN ▸ sigma_ordProj_dvd hxP hN0
+  have h2N : q ∣ 2 * N := dvd_trans hqd hdv
+  have hq2 : q ≠ 2 := by
+    rintro rfl
+    rw [Nat.mod_eq_of_lt (by omega)] at hqm
+    omega
+  have : q ∣ N := (Nat.Coprime.dvd_mul_left
+    ((Nat.coprime_primes hq Nat.prime_two).2 hq2)).1 h2N
+  exact Nat.mem_primeFactors.2 ⟨hq, this, hN0⟩
+
+/-- listed primes `≠ xp` plus unlisted primes bound the primes `≡ 1 (mod M)` other than `xp`. -/
+theorem cnt_le (M xp : ℕ) :
+    (N.primeFactors.filter fun q => q % M = 1 ∧ q ≠ xp).card ≤
+      levCnt st.K xp M + (k - st.K.length) := by
+  have hsub : N.primeFactors.filter (fun q => q % M = 1 ∧ q ≠ xp) ⊆
+      ((st.K.filter fun y => y.p != xp && y.p % M == 1).map Entry.p).toFinset ∪
+        (N.primeFactors \ Kset st) := by
+    intro q hq
+    rw [Finset.mem_filter] at hq
+    by_cases hk : q ∈ Kset st
+    · apply Finset.mem_union_left
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.1 (mem_Kset.1 hk)
+      rw [List.mem_toFinset]
+      refine List.mem_map_of_mem (List.mem_filter.2 ⟨hx, ?_⟩)
+      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq]
+      exact ⟨hq.2.2, hq.2.1⟩
+    · exact Finset.mem_union_right _ (Finset.mem_sdiff.2 ⟨hq.1, hk⟩)
+  have h1 := Finset.card_le_card hsub
+  have h2 := Finset.card_union_le
+    ((st.K.filter fun y => y.p != xp && y.p % M == 1).map Entry.p).toFinset (N.primeFactors \ Kset st)
+  have h3 : (N.primeFactors \ Kset st).card = k - st.K.length := by
+    rw [Finset.card_sdiff_of_subset (Kset_sub hS), hS.card, Kset_card hS]
+  have h4 := List.toFinset_card_le ((st.K.filter fun y => y.p != xp && y.p % M == 1).map Entry.p)
+  rw [List.length_map] at h4
+  unfold levCnt
+  omega
+
+/-- for an unlisted `x`: all listed primes plus the other `u - 1` unlisted ones. -/
+theorem cnt_le_unl (M : ℕ) {x : ℕ} (hx : x ∈ N.primeFactors) (hxK : x ∉ Kset st) :
+    (N.primeFactors.filter fun q => q % M = 1 ∧ q ≠ x).card ≤
+      levCnt st.K 0 M + (k - st.K.length - 1) := by
+  have hsub : N.primeFactors.filter (fun q => q % M = 1 ∧ q ≠ x) ⊆
+      ((st.K.filter fun y => y.p != 0 && y.p % M == 1).map Entry.p).toFinset ∪
+        (N.primeFactors \ Kset st).erase x := by
+    intro q hq
+    rw [Finset.mem_filter] at hq
+    by_cases hk : q ∈ Kset st
+    · apply Finset.mem_union_left
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.1 (mem_Kset.1 hk)
+      rw [List.mem_toFinset]
+      refine List.mem_map_of_mem (List.mem_filter.2 ⟨hy, ?_⟩)
+      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq]
+      exact ⟨(hS.ent y hy).1.ne_zero, hq.2.1⟩
+    · exact Finset.mem_union_right _ (Finset.mem_erase.2 ⟨hq.2.2, Finset.mem_sdiff.2 ⟨hq.1, hk⟩⟩)
+  have h1 := Finset.card_le_card hsub
+  have h2 := Finset.card_union_le
+    ((st.K.filter fun y => y.p != 0 && y.p % M == 1).map Entry.p).toFinset
+    ((N.primeFactors \ Kset st).erase x)
+  have h3 : (N.primeFactors \ Kset st).card = k - st.K.length := by
+    rw [Finset.card_sdiff_of_subset (Kset_sub hS), hS.card, Kset_card hS]
+  have h3' := Finset.card_erase_of_mem (Finset.mem_sdiff.2 ⟨hx, hxK⟩)
+  have h4 := List.toFinset_card_le ((st.K.filter fun y => y.p != 0 && y.p % M == 1).map Entry.p)
+  rw [List.length_map] at h4
+  unfold levCnt
+  omega
+
+omit hS in
+theorem levB_ge {K : List Entry} {xp r u ℓ : ℕ} :
+    ∀ T, (∀ t, ℓ ≤ t + levCnt K xp (r ^ (t + 1)) + u) → ℓ ≤ levB K xp r u T
+  | 0, h => by simpa [levB] using h 0
+  | T + 1, h => by
+    unfold levB
+    exact le_min (levB_ge T h) (h (T + 1))
+
+/-- level form of the mod-1 term. -/
+theorem lev_of_mod_one {r x : ℕ} (hr : r.Prime) (hr3 : 3 ≤ r) (hx : x ∈ N.primeFactors)
+    (hxr : x % r = 1) (t : ℕ) :
+    (σ 1 (x ^ N.factorization x)).factorization r ≤
+      t + (N.primeFactors.filter fun q => q % r ^ (t + 1) = 1 ∧ q ≠ x).card :=
+  Opn.Val.v_sigma_le_card_lev (E := N.factorization x) hr (by omega)
+    (Nat.prime_of_mem_primeFactors hx) hxr N.primeFactors t
+    (fun q hq hqd hqm => sigma_prime_mem hS hx hq hqd hqm hr3)
+
+theorem term_le_lev_listed {r : ℕ} (hr : r.Prime) (hr3 : 3 ≤ r) {y : Entry} (hy : y ∈ st.K)
+    (hyr : y.p % r = 1) :
+    (σ 1 (y.p ^ N.factorization y.p)).factorization r ≤ levB st.K y.p r (k - st.K.length) levT := by
+  obtain ⟨hxP, hxN, -, -⟩ := hS.ent y hy
+  have hxmem : y.p ∈ N.primeFactors := Nat.mem_primeFactors.2 ⟨hxP, hxN, hS.perf.2.ne'⟩
+  apply levB_ge
+  intro t
+  have := lev_of_mod_one hS hr hr3 hxmem hyr t
+  have := cnt_le hS (r ^ (t + 1)) y.p
+  omega
+
+theorem term_le_lev_unl {r x : ℕ} (hr : r.Prime) (hr3 : 3 ≤ r) (hx : x ∈ N.primeFactors)
+    (hxK : x ∉ Kset st) (hxr : x % r = 1) :
+    (σ 1 (x ^ N.factorization x)).factorization r ≤ levB st.K 0 r (k - st.K.length - 1) levT := by
+  apply levB_ge
+  intro t
+  have := lev_of_mod_one hS hr hr3 hx hxr t
+  have := cnt_le_unl hS (r ^ (t + 1)) hx hxK
+  omega
+
 /-- a prime factor `x ≡ 1 (mod r)` contributes at most `m - 1`. -/
 theorem term_le_of_mod_one {r x : ℕ} (hr : r.Prime) (hr3 : 3 ≤ r) (hx : x ∈ N.primeFactors)
     (hxr : x % r = 1) :
@@ -138,7 +249,7 @@ theorem unlisted_even (hsu : specialUsed st.K = true) {q : ℕ} (hq : q ∈ N.pr
 
 theorem term_le {r m' t : ℕ} (hr : r.Prime) (hr3 : 3 ≤ r) {a : ℕ} (ha : r - 1 = 2 ^ a)
     (hsu : specialUsed st.K = true ∨ noSpecial st.K = true) (hm : m' = vrM k st r) {x : Entry} (hx : x ∈ st.K)
-    (h : vrTerm r m' x = some t) :
+    (h : vrTerm r m' st.K (k - st.K.length) x = some t) :
     (σ 1 (x.p ^ N.factorization x.p)).factorization r ≤ t := by
   obtain ⟨hxP, hxN, hfx, hox⟩ := hS.ent x hx
   have hN0 : N ≠ 0 := hS.perf.2.ne'
@@ -157,8 +268,8 @@ theorem term_le {r m' t : ℕ} (hr : r.Prime) (hr3 : 3 ≤ r) {a : ℕ} (ha : r 
     by_contra hlt
     exact hv ((hr.pow_dvd_iff_le_factorization hσ0).2 (by omega))
   · simp only [Option.some.injEq] at h
-    subst h hm
-    exact term_le_of_mod_one hS hr hr3 hxmem (by simpa using h3)
+    subst h
+    exact term_le_lev_listed hS hr hr3 hx (by simpa using h3)
   · split at h
     · rename_i c hc
       simp only [Option.some.injEq] at h
@@ -191,7 +302,7 @@ theorem term_le {r m' t : ℕ} (hr : r.Prime) (hr3 : 3 ≤ r) {a : ℕ} (ha : r 
 
 theorem vrSum_le {r m' : ℕ} (hr : r.Prime) (hr3 : 3 ≤ r) {a : ℕ} (ha : r - 1 = 2 ^ a)
     (hsu : specialUsed st.K = true ∨ noSpecial st.K = true) (hm : m' = vrM k st r) :
-    ∀ (L : List Entry) (B : ℕ), (∀ x ∈ L, x ∈ st.K) → vrSum r m' L = some B →
+    ∀ (L : List Entry) (B : ℕ), (∀ x ∈ L, x ∈ st.K) → vrSum r m' st.K (k - st.K.length) L = some B →
       (L.map fun x => (σ 1 (x.p ^ N.factorization x.p)).factorization r).sum ≤ B
   | [], B, _, h => by simp [vrSum] at h; simp [h]
   | x :: L, B, hL, h => by
@@ -231,7 +342,9 @@ theorem vr_sound {r : ℕ} (h : vrOk k st r = true) : False := by
     rw [List.sum_toFinset _ hS.nodup, List.map_map]
     exact vrSum_le hS hrP hr3 hpow (Or.inl hsu) rfl st.K B (fun x hx => hx) hB
   -- unlisted part
-  have hU : ∑ x ∈ N.primeFactors \ Kset st, c x ≤ (k - st.K.length) * (vrM k st r - 1) := by
+  have hU : ∑ x ∈ N.primeFactors \ Kset st, c x ≤
+      (k - st.K.length) * levB st.K 0 r (k - st.K.length - 1) levT := by
+    set L := levB st.K 0 r (k - st.K.length - 1) levT with hL
     have hcard : (N.primeFactors \ Kset st).card = k - st.K.length := by
       rw [Finset.card_sdiff_of_subset (Kset_sub hS), hS.card, Kset_card hS]
     rw [← hcard, ← smul_eq_mul]
@@ -239,7 +352,7 @@ theorem vr_sound {r : ℕ} (h : vrOk k st r = true) : False := by
     intro q hq
     obtain ⟨hqP, hqK⟩ := Finset.mem_sdiff.1 hq
     by_cases hqr : q % r = 1
-    · exact term_le_of_mod_one hS hrP hr3 hqP hqr
+    · rw [hL]; exact term_le_lev_unl hS hrP hr3 hqP hqK hqr
     · have hev := unlisted_even hS hsu hqP hqK
       have : c q = 0 := Nat.factorization_eq_zero_of_not_dvd
         (Opn.Val.not_dvd_even hrP hpow (Nat.prime_of_mem_primeFactors hqP) hev hqr)

@@ -420,6 +420,122 @@ def scan_end(K, q0, su, maxlen):
     return end, exc
 
 
+LVL = int(os.environ.get("LVL", "0"))          # level refinement of the mod-1 count
+
+
+LVLW = int(os.environ.get("LVLW", "0"))      # listed x: a listed q is a level witness only if x^(H r^c) = 1 mod q
+
+
+def _wit(xp, H, r, q):
+    c = 0
+    n = q - 1
+    while n % r == 0:
+        n //= r; c += 1
+    return pow(xp, H * r ** c, q) == 1
+
+
+LVL2 = int(os.environ.get("LVL2", "0"))
+VRU2 = int(os.environ.get("VRU2", "0"))
+XS2 = int(os.environ.get("XS2", "0"))
+VRNCHEAP = int(os.environ.get("VRNCHEAP", "0"))
+WIN3 = int(os.environ.get("WIN3", "0"))        # measurement: window rule for u >= 3 (no Lean yet)
+WIN3MAX = int(os.environ.get("WIN3MAX", "200000"))
+WIN3MIN = int(os.environ.get("WIN3MIN", "3"))
+WIN3VRN = int(os.environ.get("WIN3VRN", "1"))
+WIN3STOP = int(os.environ.get("WIN3STOP", "0"))
+WIN3U = int(os.environ.get("WIN3U", "3"))      # smallest number of unknown primes for WIN  # test the out-state every WIN3STOP primes   # 0: window closure by LOW/UP/VR/VRU only (no witnesses)
+
+
+def lean_K(K):
+    """generator dict -> Lean entry tuple (p, fixd, e, t); insertion order as in the certificate."""
+    return tuple((p, s[0] == 'fix', s[1], (1 if s[2] else 0) if s[0] == 'fix' else s[2])
+                 for p, s in K.items())
+
+
+def state_closes(K, q0, k):
+    """the in-branch state closes at once: LOW, UP, VR, or a jump to ceil(L/(2-L)) that closes by
+    UP / VRU / VRN (the shapes seen in SPLIT chains)."""
+    su = special_used(K)
+    L, U, _r, _su = bounds(K, (), q0, k)
+    if L > TWO or U < TWO:
+        return True
+    for rr in (3, 5, 17, 257):
+        if rr in K:
+            br = vr_bound(K, (), k, rr)
+            if br is not None and (K[rr][1] if K[rr][0] == 'fix' else emin_eff(rr, K[rr], su)) > br:
+                return True
+    ec = early_close if WIN3VRN else vru_simple_close
+    if ec(K, (), q0, k, su):
+        return True
+    a_, b_ = L.numerator, L.denominator
+    if 2 * b_ <= a_:
+        return True
+    j_ = -(-a_ // (2 * b_ - a_))
+    return j_ > q0 and (bounds(K, (), j_, k)[1] < TWO or ec(K, (), j_, k, su))
+
+
+def vru_simple_close(K, A, j, k, su):
+    """VRU with the plain bound (unknowns >= j): no witnesses needed."""
+    if A or su or not VRU:
+        return False
+    M = vru_modulus(K, k)
+    return bool(M and M > 1 and bounds(K, (), j, k - 1)[1] * F(2 * M - 1, 2 * M - 2) < TWO)
+
+
+def win_closes(K, k, q):
+    """q as the smallest unknown prime is impossible (both types when q may be special)."""
+    su = special_used(K)
+    types = [2] if (su or q % 4 == 3) else [1, 2]
+    for t in types:
+        K2 = dict(K); K2[q] = ('open', 1, t)
+        if not state_closes(K2, q + 1, k):
+            return False
+    return True   # choose the closing VRN prime with fewest classes        # measurement only: research SCAN2 window rule
+_P2 = None      # VR/VRU: special prime = -1 mod r gets two witnesses      # two witnesses per level for x != 1 mod r
+
+
+def lev2(K, u, r, xp, m):
+    """x != 1 mod r (order d > 1): level i gives two distinct primes = 1 mod r^(i+1) (from
+    Phi_{r^(i+1)}(x) and from the rest of the geometric sum of x^(d r^i)), so
+    j <= t + floor(#{q != x: q = 1 mod r^(t+1)} / 2)."""
+    others = u if xp is not None else u - 1
+    mx = max(K) if K else 0
+    best = None
+    rt = r
+    for t in range(1, 8):
+        c = sum(1 for p in K if p != xp and p % rt == 1)
+        v = max(t - 1 + (c + others) // 2, 0)
+        best = v if best is None else min(best, v)
+        if rt > mx:
+            break
+        rt *= r
+    return best
+
+
+def lev(K, u, r, xp, m, H=1):
+    """bound on the level count for x: v_r(sigma(x^E)) <= v_r(x^d - 1) + j, and for x = 1 mod r simply
+    v <= j, where level i needs its own prime q = 1 mod r^i (q != x) in N, so
+    j <= t - 1 + #{q != x in N: q = 1 mod r^t} for every t >= 1.  xp = None: x unlisted.
+    LVL=0: the old count (m - 1 for x = 1 mod r and for unlisted x; m otherwise)."""
+    if not LVL:
+        return max(m - 1, 0) if (xp is None or xp % r == 1) else m
+    others = u if xp is not None else u - 1
+    mx = max(K) if K else 0
+    best = None
+    rt = r
+    for t in range(1, 8):                 # Lean levT = 6: moduli r^1 .. r^7
+        if LVLW and xp is not None:
+            c = sum(1 for p in K if p != xp and p % rt == 1 and _wit(xp, H, r, p))
+        else:
+            c = sum(1 for p in K if p != xp and p % rt == 1)
+        v = max(t - 1 + c + others, 0)
+        best = v if best is None else min(best, v)
+        if rt > mx:
+            break
+        rt *= r
+    return best
+
+
 def vr_bound(K, A, k, r):
     """Upper bound on E_r = v_r(sigma(N)) for a Fermat prime r (3, 5, 17, 257) with r | N, special prime known;
     None if not applicable.  For r - 1 a power of 2 the multiplicative order of x mod r is odd only for
@@ -440,15 +556,15 @@ def vr_bound(K, A, k, r):
         if p == r:
             continue
         if p % r == 1:
-            B += vp(s[1] + 1, r) if s[0] == 'fix' else max(m - 1, 0)
+            B += vp(s[1] + 1, r) if s[0] == 'fix' else lev(K, unk, r, p, m)
         elif p == pi and p % r == r - 1:
             if s[0] != 'fix':
                 if not VRPI:
                     return None
-                B += vp(p + 1, r) + m        # v_sigma_neg_le: v_r(sigma(pi^e)) <= v_r(pi+1) + m (e odd)
+                B += vp(p + 1, r) + (lev2(K, unk, r, p, m) if VRU2 else m)   # v_sigma_neg_le
                 continue
             B += vp(sig(p, s[1]), r)
-    B += unk * max(m - 1, 0)
+    B += unk * lev(K, unk, r, None, m)
     return B
 
 
@@ -483,8 +599,19 @@ def vru_modulus(K, k, best=None):
             if s[0] == 'fix':
                 B += vp(sig(p, s[1]), r)
             elif p % r == 1:
-                B += max(m - 1, 0)
-        B += (u - 1) * max(m - 1, 0)          # unlisted primes other than pi
+                B += lev(K, u, r, p, m)
+        if VRU2:
+            L1 = lev(K, u, r, None, m); L2 = lev2(K, u, r, None, m)
+            B += (u - 1) * L1
+            if Er > B + L1:
+                t = Er - B - L2
+                if t >= 1:
+                    if os.environ.get("VRUPROD"):
+                        M *= r ** t
+                    elif r ** t > M:
+                        M = r ** t; best[0] = r
+            continue
+        B += (u - 1) * max(m - 1, 0)          # unlisted primes other than pi (Lean vruT: m - 1)
         if Er > B + max(m - 1, 0):           # pi = 1 mod r would give at most m - 1
             t = Er - B - m
             if t >= 1:
@@ -493,6 +620,204 @@ def vru_modulus(K, k, best=None):
                 elif r ** t > M:
                     M = r ** t; best[0] = r
     return M
+
+VRN = int(os.environ.get("VRN", "0"))          # non-Fermat valuation rule (Opn/NonferRule.lean)
+VRNMAX = int(os.environ.get("VRNMAX", "1000"))  # largest r tried
+EARLY = int(os.environ.get("EARLY", "0"))      # JUMP to ceil(L/(2-L)) before exponent work (no new rule)
+
+
+VRNREP = int(os.environ.get("VRNREP", "0"))   # odd / 1-mod-4 representative of the lifted class
+
+
+def nf_rep(z, r, M):
+    """least x >= z, x = z mod M, that the unknown prime can be: odd, and = 1 mod 4 when the class
+    has even order (then x must be the special prime).  Mirror of Opn.Cert.nfRep."""
+    o = r - 1
+    while o % 2 == 0:
+        o //= 2
+    if pow(z, o, r) == 1:
+        return z if z % 2 == 1 else z + M
+    for j in range(4):
+        if (z + j * M) % 4 == 1:
+            return z + j * M
+
+
+RADX = int(os.environ.get("RADX", "0"))       # skip lift candidates that are listed / have a small factor
+
+
+def rad_adv(z, r, M, q0, K):
+    """least candidate >= max(q0, rep) in the class of the unlisted prime that is not listed and has no
+    prime factor < 128 (at most RADX steps)."""
+    from math import gcd
+    o = r - 1
+    while o % 2 == 0:
+        o //= 2
+    if pow(z, o, r) == 1:
+        rep = z if z % 2 == 1 else z + M
+        step = 2 * M
+    else:
+        rep = nf_rep(z, r, M)
+        step = 4 * M
+    a = rep
+    if a < q0:
+        a += -(-(q0 - a) // step) * step
+    for _ in range(RADX):
+        if a in K or 1 < gcd(a, _SMALL_PR) < a:        # Lean smallDiv
+            a += step
+            continue
+        break
+    return a
+
+
+SMALLP = [p for p in range(3, 128) if all(p % d for d in range(2, p))]
+_SMALL_PR = 1
+for _p in SMALLP:
+    _SMALL_PR *= _p
+
+
+def nf_h(r, ev):
+    o = r - 1
+    while o % 2 == 0:
+        o //= 2
+    return o if ev else 2 * o
+
+
+def _v_pow(x, d, r):
+    c = 0
+    for _ in range(256):
+        if pow(x, d, r ** (c + 1)) != 1:
+            return c
+        c += 1
+    return None
+
+
+@lru_cache(maxsize=None)
+def nf_classes(r, su):
+    H = nf_h(r, su)
+    return tuple(a for a in range(2, r) if pow(a, H, r) == 1)
+
+
+FORCE = int(os.environ.get("FORCE", "0"))     # sigma-product leftover (Codex localrules.forced)
+
+
+def _smallprod(b):
+    from math import prod
+    return prod(range(2, b))
+
+
+def force_reason(K, q0, k):
+    """S = prod sigma(p^e) (fixed) * (p+1) (open special) divides 2N.  'excess': v_p(S/2) > e for a
+    fixed p; 'forced': the part of S/2 prime to the listed primes is > 1 and cannot consist of unlisted
+    primes >= q0 (it is < q0, or no unlisted prime is left, or it has a prime factor < min(q0, 1000))."""
+    from math import gcd
+    S = 1
+    for p, (kind, e, t) in K.items():
+        if kind == 'fix':
+            S *= sig(p, e)
+        elif t == 1:
+            S *= p + 1
+    if S % 2 == 0:
+        S //= 2
+    for p, (kind, e, t) in K.items():
+        if kind == 'fix' and S % p ** (e + 1) == 0:
+            return 'excess'
+        while S % p == 0:
+            S //= p
+    if S > 1 and (S < q0 or len(K) == k or gcd(S, _smallprod(min(q0, 1000))) > 1):
+        return 'forced'
+    return None
+
+
+def early_close(K, A, j, k, su):
+    """the state (K, A, j) closes at once by VRU or VRN (the JUMP to j is then worth it)."""
+    if A:
+        return False
+    if VRU and not su:
+        M = vru_modulus(K, k)
+        if M and M > 1:
+            P = 2 * M - 1
+            if bounds(K, (), j, k - 1)[1] * F(P, P - 1) < TWO:
+                return True
+    if VRN and vrn_try(K, j, k, su):
+        return True
+    if FORCE and force_reason(K, j, k):
+        return True
+    return False
+
+
+def vrn_try(K, q0, k, su):
+    """Emit ['VRN', r, n, P, ls, ws] (mirror of Opn.Cert.nfOk) or None."""
+    u = k - len(K)
+    if u < 1:
+        return None
+    best = None
+    cands = []
+    for r in K:
+        if r < 3 or r > VRNMAX:
+            continue
+        E = emin_eff(r, K[r], su)
+        m = sum(1 for x in K if x % r == 1) + u
+        B = 0
+        for p, s in K.items():
+            if p == r:
+                continue
+            if s[0] == 'fix':
+                B += vp(sig(p, s[1]), r); continue
+            if p % r == 1:
+                B += lev(K, u, r, p, m); continue
+            H = nf_h(r, s[2] != 1 and (s[2] == 2 or p % 4 == 3 or su))
+            if pow(p, H, r) != 1:
+                continue
+            c = _v_pow(p, H, r)
+            if c is None:
+                B = None; break
+            B += c + (lev2(K, u, r, p, m) if LVL2 else lev(K, u, r, p, m, H) if LVL else m)
+        if B is None:
+            continue
+        rest = E - B
+        if rest <= 0:
+            continue
+        mu = lev(K, u, r, None, m) if LVL else m
+        if LVL2:
+            if u * mu >= rest:                   # unknowns = 1 mod r alone could cover the rest
+                continue
+            mu = lev2(K, u, r, None, m)          # unknowns != 1 mod r: two witnesses per level
+        n = (rest - 1) // u - mu + 1          # largest n with u*(n-1+mu) < rest
+        if n < 1:
+            continue
+        n = min(n, 200)
+        M = r ** n
+        ls = [pow(a, r ** (n - 1), M) for a in nf_classes(r, su)]
+        if VRNREP and RADX:
+            P = min((rad_adv(z, r, M, q0, K) for z in ls), default=max(q0, 2))
+        elif VRNREP:
+            P = min((max(q0, nf_rep(z, r, M)) for z in ls), default=max(q0, 2))
+        else:
+            P = min((max(q0, z) for z in ls), default=max(q0, 2))
+        if VRNCHEAP:
+            cands.append((r, n, P, ls))
+        elif best is None or P > best[2]:
+            best = (r, n, P, ls)
+    Uk = F(1)
+    for p_, s_ in K.items():
+        Uk *= h(p_, s_[1]) if s_[0] == 'fix' else F(p_, p_ - 1)
+    q = q0; c = 0
+    while c < u - 1:
+        if q not in K and isprime(q):
+            Uk *= F(q, q - 1); c += 1
+        q += 1
+    if VRNCHEAP:                                 # kernel cost: fewest classes among the closing r
+        ok = [cd for cd in cands if Uk * F(cd[2], cd[2] - 1) < TWO]
+        if not ok:
+            return None
+        best = min(ok, key=lambda cd: (len(cd[3]), -cd[2]))
+    if best is None:
+        return None
+    r, n, P, ls = best
+    if Uk * F(P, P - 1) < TWO:
+        return ["VRN", r, n, P, ls, upw_witness(K, q0, u - 1)]
+    return None
+
 
 def v3_bound(K, A, k):
     return vr_bound(K, A, k, 3)
@@ -615,6 +940,11 @@ class Gen:
                     br = vr_bound(K, A, k, rr)
                     if br is not None and (K[rr][1] if K[rr][0] == 'fix' else emin_eff(rr, K[rr], su)) > br:
                         self.tag('V3' if rr == 3 else 'V%d' % rr); return ["VR", rr]
+        if EARLY and k > len(K) and L < TWO:
+            a_, b_ = L.numerator, L.denominator
+            j_ = -(-a_ // (2 * b_ - a_))
+            if j_ > q0 and (bounds(K, A, j_, k)[1] < TWO or (EARLY >= 2 and early_close(K, A, j_, k, su))):
+                self.tag('EJUMP'); return ["JUMP", j_, self.node(K, A, j_)]
         if VRU and not su:
             best = [0]
             M = vru_modulus(K, k, best)
@@ -634,6 +964,14 @@ class Gen:
                         q += 1
                 if Uk * F(P, P - 1) < TWO:
                     self.tag('VRU'); return ["VRU", best[0], upw_witness(K, q0, u - 1)]
+        if FORCE:
+            fr = force_reason(K, q0, k)
+            if fr:
+                self.tag('FORCE'); return ["FORCE", fr]
+        if VRN:
+            res = vrn_try(K, q0, k, su)
+            if res:
+                self.tag('VRN'); self.tags['#cls'] = self.tags.get('#cls', 0) + len(res[4]); return res
         if EXPB and r == 0 and not A and opens:
             pe = expb_closes(K, su)
             if pe:
@@ -709,6 +1047,27 @@ class Gen:
                 self.tag('SCAN'); self.scan_ints = getattr(self, 'scan_ints', 0) + (b - q0 + 1)
                 self.scan_exc = getattr(self, 'scan_exc', 0) + len(exc)
                 return ["SCAN", b, exc, self.node(K, A, b + 1)]
+        if WIN3 and not A and r >= WIN3U and q0 > 5:       # WIN (Opn/WinRule.lean); decided by the mirror
+            KL = lean_K(K)
+            q = q0; npr = 0; nint = 0; exc = []
+            while q < q0 + WIN3MAX:
+                if q % 2 and q % 3 and q % 5 and q not in K:
+                    if WIN3STOP and npr and npr % WIN3STOP == 0 and isprime(q) and state_closes(K, q, k):
+                        break                  # the out-state closes by itself: end the window here
+                    nint += 1
+                    if not certcheck.q_close(k, KL, q):
+                        if isprime(q):
+                            break
+                        exc.append([q, small_div(q)])
+                    elif isprime(q):
+                        npr += 1
+                q += 1
+            while exc and exc[-1][0] >= q:
+                exc.pop()
+            if npr >= WIN3MIN:
+                self.tag('WIN3'); self.tags['#w3int'] = self.tags.get('#w3int', 0) + nint
+                self.tags['#w3pr'] = self.tags.get('#w3pr', 0) + npr
+                return ["WIN", q - 1, exc, self.node(K, A, q)]
         if IVL and not A and r >= 2:
             b = ivl_max(K, q0, k, su)
             if b is not None:

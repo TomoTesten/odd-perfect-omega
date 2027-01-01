@@ -52,10 +52,13 @@ chains, the checker has three valuation rules:
 \end{itemize}
 It also has two interval rules that close whole ranges of candidate primes without primality
 certificates. With these rules the certificate for the decisive case $\omega(N)=7$ has about
-$10^6$ nodes, and the Lean kernel checks it in $3.2$ CPU-hours. We also prove that certificates of
+$10^6$ nodes, and the Lean kernel checks it in $3.2$ CPU-hours. A valuation count for non-Fermat
+primes with sharper level bounds, and a window rule for the smallest unknown prime, bring it down to
+$62{,}334$ nodes and $0.3$ CPU-hours. We also prove that certificates of
 the classical, abundancy-only kind must have at least $6.1\cdot10^{8}$ nodes for $\omega(N)=7$
 and more than $2\cdot10^{16}$ for $\omega(N)=8$. Ours stay more than $90$ times below the first
-bound even when every candidate of an interval rule is counted as a node.
+bound even when every candidate of an interval rule is counted as a node. For $\omega(N)=8$ we
+locate the remaining obstacle: the configuration $3,5,17,257$ with a prime just above $65537$.
 \end{abstract}
 
 \maketitle
@@ -90,8 +93,8 @@ proof of $\omega(N)\ge8$.
 
 \subsection*{Contribution}
 \begin{enumerate}
-\item A uniform checker $\chk$ (Lean, about 630 lines) and one soundness theorem for all $k$
-  (about 3{,}600 lines):
+\item A uniform checker $\chk$ (Lean, about 840 lines) and one soundness theorem for all $k$
+  (about 5{,}500 lines):
 \begin{lstlisting}
 theorem check_sound {k : ℕ} {T : List St} (hT : ∀ s ∈ T, ∀ N, ¬ Sat k s N) :
     ∀ (c : Cert) (st : St), check k T st c = true → ∀ N, ¬ Sat k st N
@@ -102,14 +105,17 @@ theorem check_sound {k : ℕ} {T : List St} (hT : ∀ s ∈ T, ∀ N, ¬ Sat k s
   argument~\cite[Prop.~7]{nielsen9};
 \item an exponent bound EXPB from lifting the exponent;
 \item two interval rules, SCAN and XSCAN, which close a whole range of candidates for the next
-  prime in one kernel evaluation, with no primality certificates.
+  prime in one kernel evaluation, with no primality certificates;
+\item (Section~\ref{sec:morerules}) a valuation count VRN for non-Fermat primes, level and
+  two-witness refinements of the count, proved without Zsigmondy's theorem, and a window rule WIN.
 \end{itemize}
 \item Certificates for $k\le7$ and the theorem
 \begin{lstlisting}
 theorem Opn.odd_perfect_omega_ge_eight (N : ℕ) (ho : Odd N) (hp : N.Perfect) :
     8 ≤ N.primeFactors.card
 \end{lstlisting}
-  which depends only on \texttt{propext}, \texttt{Classical.choice} and \texttt{Quot.sound}.
+  which depends only on \texttt{propext}, \texttt{Classical.choice} and \texttt{Quot.sound}, and two
+  further proofs of it from smaller certificates, the smallest with $62{,}334$ nodes for $k=7$.
 \item A lower bound for the size of certificates that use only abundancy-local rules
   (Theorem~\ref{thm:forced}). It shows that $\omega\ge8$ is near the limit of the classical method
   and that the valuation rules change the growth, not just a constant.
@@ -272,6 +278,54 @@ factorizations. The child state has $q_0:=b+1$ (\texttt{xscan\_step}). The expon
 of the certificate.
 
 %======================================================================
+\section{Sharper valuation rules and a window rule}\label{sec:morerules}
+
+\rulepar{VRN$(r,n,P)$: valuation count for a non-Fermat prime.} Let $r\ge3$ be a listed prime,
+not necessarily Fermat. For a prime $x\ne r$ with $r\mid\sigma(x^E)$ the order of $x$ modulo $r$
+divides $H$, the odd part of $r-1$, doubled unless $E$ is known to be even. The kernel never
+computes an order: it only tests $x^H\equiv1\pmod r$ and, for listed $x$, the exact level
+$c=v_r(x^H-1)$. Each listed entry is bounded as in VR, with $c$ plus the level bound below for a
+listed $x$ whose order is not $1$. If $B+u\max(n-1+\lambda_2,\lambda_1)<e_{\min}(r)$, where
+$\lambda_1,\lambda_2$ are the level bounds for an unlisted prime, then some unlisted $x$ has
+$x^H\equiv1\pmod{r^n}$. Its residue modulo $r^n$ is one of the listed lifts $z$ of the residues
+$a$ modulo $r$ with $a^H\equiv1$, so $x\ge P$, and UPW closes. This is the non-Fermat half
+of~\cite[Prop.~14]{nielsen9}. The certificate lists the lifts $z$ sorted by $z\bmod r$, and the
+checker walks residues and lifts once (\texttt{nfCov}). A search over all pairs cost $r\cdot|ls|$
+steps and exhausted a 14~GB memory cap at $k=7$.
+
+\rulepar{Levels.} The bound $m-1$ of VR counts one new prime $q\equiv1\pmod r$ for each level
+$r^i\mid E+1$. Level $i$ in fact needs $q\equiv1\pmod{r^{i+1}}$, so
+\[
+  v_r(\sigma(x^E))\le\min_{t\le6}\Bigl(t+\#\{q\in S:q\equiv1\ (r^{t+1}),\ q\ne x\}\Bigr)
+\]
+(\texttt{v\_sigma\_le\_card\_lev}). This is never weaker than $m-1$ (take $t=0$), so the earlier
+certificates remain valid.
+
+\rulepar{Two witnesses per level.} For $x\not\equiv1\pmod r$ of order $h$ and $A=x^{r^i}$, each
+level gives two distinct primes $\equiv1\pmod{r^{i+1}}$: one divides $\sum_t A^t$, and one
+divides $\sum_t (A^h)^t$ but not $A^r-1$. If the second did not exist, the lifting-the-exponent
+valuation would give $\sum_t(A^h)^t\mid r(A^r-1)$, which is false by size. The bound becomes
+$c+t+\lfloor\#\{\dots\}/2\rfloor$ (\texttt{v\_sigma\_ord\_le\_lev2}). The proof is elementary:
+it needs neither Zsigmondy's theorem nor cyclotomic polynomials.
+
+\rulepar{Representatives.} The unlisted $x$ of VRN is odd, so $x\ge z$ or $x\ge z+r^n$. For a
+class of even order, $x$ carries the odd exponent and is the special prime, so
+$x\equiv1\pmod4$ by Euler. The generator then also steps over candidates that are listed or have
+a proper divisor $1<\gcd(a,\prod_{3\le p<128}p)<a$: one kernel $\gcd$ each, at most six steps.
+
+\rulepar{WIN$(b,E)$: the smallest unknown prime.} Let $u\ge1$, no anonymous cofactors, and let
+$q$ be the smallest unlisted prime of $N$. Then the state with $q$ added (exponent $\ge1$, the
+state after SPLIT) is satisfiable. After TYP, $q$ has odd exponent, which is only possible if
+$q\equiv1\pmod4$ and no listed entry is special, or even exponent. WIN checks, for every integer
+$q\in[q_0,b]$ prime to $30$ and unlisted, that each possible typed state closes at once by LOW,
+UP, VR or VRU, either directly or after the JUMP to $\lceil L/(2-L)\rceil$. The VRU witnesses are
+computed in the kernel: listed, even, a $\gcd$ with the odd primorial below $128$, or a
+candidate. Since \texttt{upScan} checks every witness, any choice is sound. Composite $q$ that
+fail carry a proper divisor $E$. So no unlisted prime lies in $[q_0,b]$, and the child has
+$q_0:=b+1$ (\texttt{win\_step}). WIN replaces chains of SPLIT nodes whose in-branches all close
+at once. It needs no primality certificates and no per-prime subtrees.
+
+%======================================================================
 \section{The search}\label{sec:search}
 
 The generator is untrusted (Python, about 800 lines). Its choices affect only the size of the
@@ -325,7 +379,11 @@ rules rest on the following lemmas:
   (\texttt{v\_sigma\_neg\_le});
 \item the LTE bound behind EXPB (\texttt{expb\_bound}), together with \texttt{expb\_mono};
 \item for SCAN and XSCAN, the coverage lemmas \texttt{scanChk\_spec} and \texttt{xChk\_spec} for
-  the binary-split interval checks.
+  the binary-split interval checks;
+\item for the rules of Section~\ref{sec:morerules}: the level count \texttt{v\_sigma\_le\_card\_lev},
+  the two-witness count \texttt{v\_sigma\_ord\_le\_lev2}, the class coverage walk
+  \texttt{nfCov\_spec} with \texttt{nf\_sound} for VRN, and \texttt{wChk\_spec} with
+  \texttt{win\_step} for WIN.
 \end{itemize}
 The final statement uses Mathlib's \texttt{Nat.Perfect} and \texttt{Nat.primeFactors} and nothing
 of ours.
@@ -386,6 +444,14 @@ of $455{,}471$ nodes in 74 tasks. It gives a second proof,
 \texttt{Opn.odd\_perfect\_omega\_ge\_eight\_v}, with the same statement and the same three axioms.
 Its chunk files take $3{,}715$ CPU-seconds in the kernel (largest $1{,}712$~s) and its assembly
 files $190$~s, a third of the first certificate.
+
+\rulepar{A certificate with the rules of Section~\ref{sec:morerules}.} With VRN, the level and
+two-witness bounds, the representatives and WIN, the generator produces a $k=7$ certificate of
+$62{,}334$ nodes in 45 tasks (3.0~MB of Lean), in 106~s on 2 workers. It gives a third proof,
+\texttt{Opn.odd\_perfect\_omega\_ge\_eight\_x}, with the same statement and the same three axioms. Its
+chunk files take $992$ CPU-seconds in the kernel (largest $182$~s) and its assembly files $121$~s,
+with at most 4.3~GB per Lean process. The certificates of the first two proofs still pass the
+extended checker.
 
 \subsection{Ablation}\label{sec:ablation}
 Table~\ref{tab:ablation} gives the size of the generated tree when one rule or heuristic is
@@ -565,16 +631,32 @@ certificates. Their size is governed by the valuation rules and the search heuri
 the checker.
 For $k=8$ (that is, $\omega\ge9$) we ran the generator with the extended VR rule and without
 SKIPFIX for 4~hours on 8 cores. It produced $3.47\cdot10^8$ nodes and was still far from done:
-unexplored states with only one to three listed primes remained. At the $8.2$~ms per node that the
-kernel needed for the smaller $k=7$ certificate, this lower bound alone is more than 790 CPU-hours.
-So $\omega\ge9$ needs rules that shrink the tree by at least an order of magnitude. A profile of the
-earlier run found one such pattern, an open special prime $\pi\equiv-1\pmod{15}$ next to large
-powers of $3$ and $5$, which led to the extension of VR in Section~\ref{sec:newrules}.
+unexplored states with only one to three listed primes remained. A profile of that run found one
+pattern, an open special prime $\pi\equiv-1\pmod{15}$ next to large powers of $3$ and $5$, which
+led to the extension of VR in Section~\ref{sec:newrules}. The rules of Section~\ref{sec:morerules}
+cut a random sample of 45 frontier states of that run from $277{,}037$ to $25{,}632$ nodes.
+
+With these rules a second count reached $1.5\cdot10^8$ nodes in about 15~hours on 8 cores (WIN
+was switched on after $9.1\cdot10^7$ nodes), with a
+frontier of $6{,}526$ states that was still growing. Of the frontier, $92\%$ contains
+$3,5,17,257$ with large open exponents and a fifth prime $p_5$ just above $65537$, and each such
+state closes within a few nodes. The difficulty is their number. For every prime $p_5>65537$ we have
+$L=H(\{3,5,17,257,p_5\})<2$, since $H(\{3,5,17,257\})=2-2^{-15}$, and the next prime lies in
+$[L/(2-L),\,2L/(2-L)+1]$. Summed over the primes $p_5<2\cdot10^5$ this gives about
+$4\cdot10^8$ choices of $p_6$; $p_5=65539$ alone gives about $7\cdot10^7$ primes in
+$[1.4\cdot10^9,2.9\cdot10^9]$ (an estimate, not a bound). This is the case
+$3^\infty5^\infty17^\infty257^\infty65537^\infty$ that Nielsen reports as the last to finish for
+$\omega\ge9$~\cite{nielsen9}. There it is closed by a second large unknown prime dividing
+$\sigma(3^n)$, which shrinks the window of $p_6$ to a few candidates (Propositions~10 and~21 of~\cite{nielsen9}).
+That argument needs to know that the unknown primes below $10^{13}$ are not Wieferich primes to the
+small bases, which is taken from published searches. A kernel-checked $\omega\ge9$ along these lines
+would either state this as a hypothesis or replace it by a new argument. We leave this open.
 
 \rulepar{Reproducibility.} All code, certificates, generator settings and build logs are at
 \url{https://github.com/TomoTesten/odd-perfect-omega}. The $k=7$ certificate is produced by
 \texttt{certpipe.py 7 8 20000} with the settings recorded in the repository, converted by
-\texttt{certpipe2lean.py}, and built with \texttt{LEAN\_NUM\_THREADS=2 lake build Opn.OmegaEight}.
+\texttt{certpipe2lean.py}, and built with \texttt{LEAN\_NUM\_THREADS=2 lake build Opn.OmegaEight}; the
+smallest one, of Section~\ref{sec:morerules}, with \texttt{lake build Opn.OmegaEightX}.
 
 \rulepar{Acknowledgments.} The Lean development, the certificate generator and a first draft of
 this paper were produced with the assistance of AI tools (Anthropic's Claude and OpenAI's Codex).

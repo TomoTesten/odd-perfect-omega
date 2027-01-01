@@ -21,24 +21,6 @@ section
 variable {k : ℕ} {st : St} {N : ℕ} (hS : Sat k st N)
 include hS
 
-/-- a prime `q ≡ 1 (mod r)` dividing `σ(x^E)`, `x ∣ N`, divides `N`. -/
-theorem sigma_prime_mem {r x q : ℕ} (hx : x ∈ N.primeFactors) (hq : q.Prime)
-    (hqd : q ∣ σ 1 (x ^ N.factorization x)) (hqm : q % r = 1) (hr3 : 3 ≤ r) :
-    q ∈ N.primeFactors := by
-  have hxP := Nat.prime_of_mem_primeFactors hx
-  have hN0 : N ≠ 0 := hS.perf.2.ne'
-  have hσN : σ 1 N = 2 * N := by
-    rw [sigma_one_apply]; exact (Nat.perfect_iff_sum_divisors_eq_two_mul hS.perf.2).1 hS.perf
-  have hdv : σ 1 (x ^ N.factorization x) ∣ 2 * N := hσN ▸ sigma_ordProj_dvd hxP hN0
-  have h2N : q ∣ 2 * N := dvd_trans hqd hdv
-  have hq2 : q ≠ 2 := by
-    rintro rfl
-    rw [Nat.mod_eq_of_lt (by omega)] at hqm
-    omega
-  have : q ∣ N := (Nat.Coprime.dvd_mul_left
-    ((Nat.coprime_primes hq Nat.prime_two).2 hq2)).1 h2N
-  exact Nat.mem_primeFactors.2 ⟨hq, this, hN0⟩
-
 /-- the special prime is unlisted when `noSpecial` holds. -/
 theorem special_unlisted (hns : noSpecial st.K = true) {π : ℕ} (hπ : N.factorization π % 2 = 1) :
     π ∉ Kset st := by
